@@ -39,14 +39,13 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
   const [activeTab, setActiveTab] = useState<TabId>("kanban");
   const [newMessage, setNewMessage] = useState("");
   const [selectedProcessCode, setSelectedProcessCode] = useState<string>("");
-  const [newProcTitle, setNewProcTitle] = useState("");
   const [newProcQty, setNewProcQty] = useState("1,000");
   const [newProcClient, setNewProcClient] = useState(initialTenant.clients[0]?.name || "Nuevo Cliente");
+  const [newProcAssignee, setNewProcAssignee] = useState(initialTenant.team[0]?.name || "");
   const [showNewModal, setShowNewModal] = useState(false);
   const [editingOrder, setEditingOrder] = useState<{
     id: string;
     quantity: string;
-    productName: string;
     clientName: string;
     templateId: string;
     priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
@@ -55,6 +54,9 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
     dueDate: string;
   } | null>(null);
   const [notifPermission, setNotifPermission] = useState<string>("default");
+  const [liveToast, setLiveToast] = useState<{ title: string; body: string } | null>(null);
+  const [lastNotifId, setLastNotifId] = useState<string>(initialTenant.notifications[0]?.id || "");
+  const [newActivityStage, setNewActivityStage] = useState<string>("Orden completa");
   const [reportNotice, setReportNotice] = useState<string | null>(null);
   const [clientSearch, setClientSearch] = useState("");
   const [clientLevelFilter, setClientLevelFilter] = useState("ALL");
@@ -161,7 +163,54 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
     }
   }
 
+  function playNotificationSound() {
+    try {
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(880, now);
+      osc.frequency.setValueAtTime(1174.66, now + 0.12);
+      gain.gain.setValueAtTime(0.25, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.45);
+    } catch {
+      // ignore autoplay restrictions before user interaction
+    }
+  }
+
+  // Poll Neon every 10s so Operators on mobile/PC receive new assignments WITH SOUND
+  useEffect(() => {
+    if (!stateLoaded) return;
+    const interval = setInterval(() => {
+      fetch(`/api/t/${initialTenant.slug}/state`, { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          const ws = data?.workspaceState;
+          if (!ws?.tenant) return;
+          const latestNotif = ws.tenant.notifications?.[0];
+          if (latestNotif && latestNotif.id !== lastNotifId) {
+            setLastNotifId(latestNotif.id);
+            playNotificationSound();
+            setLiveToast({ title: latestNotif.title, body: latestNotif.body });
+            sendDeviceNotification(latestNotif.title, latestNotif.body);
+            setTenant(ws.tenant);
+            setTimeout(() => setLiveToast(null), 6000);
+          }
+        })
+        .catch(() => {});
+    }, 10000);
+    return () => clearInterval(interval);
+  }, [stateLoaded, initialTenant.slug, lastNotifId]);
+
   function sendDeviceNotification(title: string, body: string) {
+    playNotificationSound();
     if (typeof window === "undefined" || !("Notification" in window) || Notification.permission !== "granted") {
       return;
     }
@@ -533,8 +582,8 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
 
   function handleCreateProcess(e: React.FormEvent) {
     e.preventDefault();
-    if (!newProcTitle.trim()) return;
     const tplId = newProcTemplateId || tenant.templates[0]?.id || "";
+    const tpl = tenant.templates.find((t) => t.id === tplId) || tenant.templates[0];
     const tplStages = getTemplateStages(tplId);
     const firstStage = tplStages[0] || tenant.stages[0];
     const selectedClient = tenant.clients.find((c) => c.name === newProcClient) || tenant.clients[0];
@@ -548,9 +597,11 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
       return `${d} ${months[Math.max(0, parseInt(m, 10) - 1)]} ${y}`;
     };
 
+    const productName = tpl?.name || "Proceso";
     const formattedTitle = newProcQty.trim()
-      ? `${newProcQty.trim()} — ${newProcTitle.trim()}`
-      : newProcTitle.trim();
+      ? `${newProcQty.trim()} — ${productName}`
+      : productName;
+    const assigneeName = newProcAssignee || tenant.team[0]?.name || "Sin asignar";
 
     const created: TenantProcess = {
       id: `p-${Date.now()}`,
@@ -562,23 +613,25 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
       templateId: tplId,
       stageId: firstStage.id,
       priority: newProcPriority,
-      assignee: tenant.team[0]?.name || "Sin asignar",
+      assignee: assigneeName,
       startDate: formatDate(newProcStartDate),
       dueDate: formatDate(newProcDueDate),
       hoursInStage: 0,
       activities: [
-        { id: `a-${Date.now()}`, title: "Revisión inicial y validación", assignee: tenant.team[0]?.name || "Equipo", done: false },
+        { id: `a-${Date.now()}`, title: "Orden completa asignada", assignee: assigneeName, done: false },
       ],
     };
 
-    sendDeviceNotification(`Nueva orden: ${newCode}`, formattedTitle);
+    const notifId = `n-${Date.now()}`;
+    setLastNotifId(notifId);
+    sendDeviceNotification(`Nueva orden asignada a ${assigneeName}: ${newCode}`, formattedTitle);
     setTenant((prev) => ({
       ...prev,
       processes: [created, ...prev.processes],
       notifications: [
         {
-          id: `n-${Date.now()}`,
-          title: `Nuevo proceso creado: ${newCode}`,
+          id: notifId,
+          title: `Orden asignada a ${assigneeName}: ${newCode}`,
           body: created.title,
           type: "PROCESS_ASSIGNED",
           read: false,
@@ -587,19 +640,20 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
         ...prev.notifications,
       ],
     }));
-    setNewProcTitle("");
     setNewProcQty("1,000");
     setShowNewModal(false);
   }
 
   function handleSaveEditOrder(e: React.FormEvent) {
     e.preventDefault();
-    if (!editingOrder || !editingOrder.productName.trim()) return;
+    if (!editingOrder) return;
     const selectedClient = tenant.clients.find((c) => c.name === editingOrder.clientName);
     const lvl = tenant.clientLevels.find((l) => l.name === selectedClient?.level);
+    const tpl = tenant.templates.find((t) => t.id === editingOrder.templateId) || tenant.templates[0];
+    const productName = tpl?.name || "Proceso";
     const fullTitle = editingOrder.quantity.trim()
-      ? `${editingOrder.quantity.trim()} — ${editingOrder.productName.trim()}`
-      : editingOrder.productName.trim();
+      ? `${editingOrder.quantity.trim()} — ${productName}`
+      : productName;
 
     setTenant((prev) => ({
       ...prev,
@@ -657,7 +711,10 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
     e.preventDefault();
     if (!newActivityTitle.trim()) return;
     const assignee = newActivityAssignee || tenant.team[0]?.name || "Equipo";
-    const taskTitle = newActivityTitle.trim();
+    const scopePrefix = newActivityStage === "Orden completa" ? "[Orden completa]" : `[Etapa: ${newActivityStage}]`;
+    const taskTitle = `${scopePrefix} ${newActivityTitle.trim()}`;
+    const notifId = `n-${Date.now()}`;
+    setLastNotifId(notifId);
     sendDeviceNotification(
       `Responsabilidad asignada a ${assignee}`,
       `${proc.code}: ${taskTitle}`
@@ -668,6 +725,7 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
         p.id === proc.id
           ? {
               ...p,
+              assignee: newActivityStage === "Orden completa" ? assignee : p.assignee,
               activities: [
                 ...p.activities,
                 { id: `act-${Date.now()}`, title: taskTitle, assignee, done: false },
@@ -677,7 +735,7 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
       ),
       notifications: [
         {
-          id: `n-${Date.now()}`,
+          id: notifId,
           title: `Responsabilidad asignada a ${assignee}`,
           body: `${proc.code} — ${taskTitle}`,
           type: "PROCESS_ASSIGNED",
@@ -1127,7 +1185,6 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
                                     setEditingOrder({
                                       id: proc.id,
                                       quantity: parts.length > 1 ? parts[0] : "",
-                                      productName: parts.length > 1 ? parts.slice(1).join(" — ") : proc.title,
                                       clientName: proc.clientName,
                                       templateId: proc.templateId,
                                       priority: proc.priority,
@@ -2291,12 +2348,24 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
                   onSubmit={(e) => handleAssignActivity(e, drawerProcess)}
                   className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2"
                 >
-                  <p className="text-[11px] font-bold text-slate-700">+ Asignar responsabilidad a un miembro</p>
+                  <p className="text-[11px] font-bold text-slate-700">+ Asignar responsabilidad (orden o etapa)</p>
+                  <select
+                    value={newActivityStage}
+                    onChange={(e) => setNewActivityStage(e.target.value)}
+                    className="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white"
+                  >
+                    <option value="Orden completa">Orden completa</option>
+                    {getTemplateStages(drawerProcess.templateId).map((st) => (
+                      <option key={st.id} value={st.name}>
+                        Etapa: {st.name}
+                      </option>
+                    ))}
+                  </select>
                   <input
                     required
                     value={newActivityTitle}
                     onChange={(e) => setNewActivityTitle(e.target.value)}
-                    placeholder="Ej. Revisar troquel antes de impresión"
+                    placeholder="Detalle de la responsabilidad..."
                     className="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white"
                   />
                   <div className="flex gap-2">
@@ -2618,6 +2687,20 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
         </div>
       )}
 
+      {/* Live Sound Notification Toast */}
+      {liveToast && (
+        <div className="fixed top-4 right-4 z-50 max-w-sm bg-slate-900 text-white p-4 rounded-2xl shadow-2xl border border-slate-700 flex items-start gap-3">
+          <Bell className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+          <div className="space-y-0.5 min-w-0">
+            <p className="text-xs font-bold">{liveToast.title}</p>
+            <p className="text-xs text-slate-300">{liveToast.body}</p>
+          </div>
+          <button onClick={() => setLiveToast(null)} className="text-slate-400 hover:text-white">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       {/* Edit Order Modal */}
       {editingOrder && (
         <div className="fixed inset-0 bg-slate-950/60 flex items-center justify-center p-4 z-50">
@@ -2631,6 +2714,7 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1">Cantidad</label>
                   <input
+                    required
                     value={editingOrder.quantity}
                     onChange={(e) => setEditingOrder({ ...editingOrder, quantity: e.target.value })}
                     placeholder="10,000"
@@ -2638,25 +2722,30 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
                   />
                 </div>
                 <div className="col-span-2">
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Producto</label>
-                  <input
-                    required
-                    value={editingOrder.productName}
-                    onChange={(e) => setEditingOrder({ ...editingOrder, productName: e.target.value })}
-                    className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2"
-                  />
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Producto / Proceso (Etapas)</label>
+                  <select
+                    value={editingOrder.templateId}
+                    onChange={(e) => setEditingOrder({ ...editingOrder, templateId: e.target.value })}
+                    className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2 bg-white"
+                  >
+                    {tenant.templates.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name} ({t.stageIds.length} etapas)
+                      </option>
+                    ))}
+                  </select>
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Tipo de Proceso (Etapas)</label>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Responsable de la Orden</label>
                 <select
-                  value={editingOrder.templateId}
-                  onChange={(e) => setEditingOrder({ ...editingOrder, templateId: e.target.value })}
+                  value={editingOrder.assignee}
+                  onChange={(e) => setEditingOrder({ ...editingOrder, assignee: e.target.value })}
                   className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2 bg-white"
                 >
-                  {tenant.templates.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name} ({t.stageIds.length} etapas)
+                  {tenant.team.map((m) => (
+                    <option key={m.name} value={m.name}>
+                      {m.name} ({m.department})
                     </option>
                   ))}
                 </select>
@@ -2755,26 +2844,30 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
                   />
                 </div>
                 <div className="col-span-2">
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Nombre del producto</label>
-                  <input
-                    required
-                    value={newProcTitle}
-                    onChange={(e) => setNewProcTitle(e.target.value)}
-                    placeholder="Ej. Etiquetas Vinil Mate"
-                    className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2"
-                  />
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Producto / Proceso (Etapas)</label>
+                  <select
+                    value={newProcTemplateId}
+                    onChange={(e) => setNewProcTemplateId(e.target.value)}
+                    className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2 bg-white"
+                  >
+                    {tenant.templates.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name} ({t.stageIds.length} etapas)
+                      </option>
+                    ))}
+                  </select>
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Tipo de Proceso (Etapas)</label>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Responsable de la Orden</label>
                 <select
-                  value={newProcTemplateId}
-                  onChange={(e) => setNewProcTemplateId(e.target.value)}
+                  value={newProcAssignee}
+                  onChange={(e) => setNewProcAssignee(e.target.value)}
                   className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2 bg-white"
                 >
-                  {tenant.templates.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name} ({t.stageIds.length} etapas)
+                  {tenant.team.map((m) => (
+                    <option key={m.name} value={m.name}>
+                      {m.name} ({m.department})
                     </option>
                   ))}
                 </select>
