@@ -16,7 +16,8 @@
     "productName": "Print Bee",
     "win": {
       "target": ["portable"],
-      "artifactName": "PrintBee-Windows-Widgets.exe"
+      "artifactName": "PrintBee-Windows-Widgets.exe",
+      "signAndEditExecutable": false
     }
   }
 }
