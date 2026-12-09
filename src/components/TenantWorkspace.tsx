@@ -368,8 +368,19 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
           </nav>
         </div>
 
-        <div className="pt-4 border-t border-white/10 text-xs text-slate-400">
-          Entorno privado de <span className="text-white font-semibold">{tenant.name}</span>
+        <div className="pt-4 border-t border-white/10 space-y-2.5">
+          <p className="text-xs text-slate-400">
+            Entorno privado de <span className="text-white font-semibold">{tenant.name}</span>
+          </p>
+          <button
+            onClick={async () => {
+              await fetch("/api/auth/logout", { method: "POST" });
+              window.location.href = `/t/${tenant.slug}/login`;
+            }}
+            className="w-full py-2 px-3 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold text-white transition-colors"
+          >
+            Cerrar sesión
+          </button>
         </div>
       </aside>
 
