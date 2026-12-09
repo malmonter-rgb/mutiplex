@@ -56,9 +56,27 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
   const [newTplStageIds, setNewTplStageIds] = useState<string[]>(initialTenant.stages.slice(0, 4).map((s) => s.id));
   const [drawerProcessId, setDrawerProcessId] = useState<string | null>(null);
   const [newUserName, setNewUserName] = useState("");
+  const [newUserEmail, setNewUserEmail] = useState("");
+  const [newUserPassword, setNewUserPassword] = useState("OpsFlow2025!");
   const [newUserDept, setNewUserDept] = useState("Producción");
-  const [newUserRole, setNewUserRole] = useState("GERENCIA");
+  const [newUserRole, setNewUserRole] = useState("MANAGER");
   const [newUserPerms, setNewUserPerms] = useState<string[]>(["Crear procesos", "Mover etapas", "Ver reportes", "Ver Gantt"]);
+  const [userFeedback, setUserFeedback] = useState<string | null>(null);
+  const [editingUser, setEditingUser] = useState<{
+    originalName: string;
+    name: string;
+    email: string;
+    department: string;
+    role: string;
+    password: string;
+  } | null>(null);
+  const [showNewClientModal, setShowNewClientModal] = useState(false);
+  const [newClientName, setNewClientName] = useState("");
+  const [newClientContact, setNewClientContact] = useState("");
+  const [newClientEmail, setNewClientEmail] = useState("");
+  const [newClientPhone, setNewClientPhone] = useState("");
+  const [newClientLevel, setNewClientLevel] = useState(initialTenant.clientLevels[0]?.name || "");
+  const [newClientNotes, setNewClientNotes] = useState("");
   const [teamPermissions, setTeamPermissions] = useState<Record<string, string[]>>({
     "Carlos Mendoza": ["Control Total", "Crear procesos", "Mover etapas", "Ver reportes", "Ver Gantt"],
     "Sofía Ramírez": ["Gerencia", "Crear procesos", "Mover etapas", "Ver reportes", "Ver Gantt"],
@@ -68,16 +86,125 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
 
   const ALL_PERMS = ["Crear procesos", "Mover etapas", "Gestionar clientes", "Ver reportes", "Ver Gantt", "Configurar empresa"];
 
-  function handleAddUser(e: React.FormEvent) {
+  async function handleAddUser(e: React.FormEvent) {
     e.preventDefault();
-    if (!newUserName.trim()) return;
+    if (!newUserName.trim() || !newUserEmail.trim()) return;
+    setUserFeedback(null);
     const uname = newUserName.trim();
+    const uemail = newUserEmail.trim().toLowerCase();
+
+    try {
+      const res = await fetch(`/api/t/${tenant.slug}/users`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: uname,
+          email: uemail,
+          password: newUserPassword,
+          role: newUserRole,
+          department: newUserDept,
+        }),
+      });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        setUserFeedback(`Aviso: ${d.error || "No se pudo guardar en BD"}`);
+      } else {
+        setUserFeedback(`Usuario ${uname} creado y guardado en base de datos.`);
+      }
+    } catch {
+      setUserFeedback("Usuario agregado localmente.");
+    }
+
     setTenant((prev) => ({
       ...prev,
       team: [...prev.team, { name: uname, role: newUserRole, department: newUserDept }],
     }));
     setTeamPermissions((prev) => ({ ...prev, [uname]: newUserPerms }));
     setNewUserName("");
+    setNewUserEmail("");
+  }
+
+  async function handleSaveEditUser(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingUser) return;
+    setUserFeedback(null);
+    try {
+      const res = await fetch(`/api/t/${tenant.slug}/users`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: editingUser.email,
+          name: editingUser.name,
+          role: editingUser.role,
+          department: editingUser.department,
+          ...(editingUser.password.trim().length >= 6 ? { password: editingUser.password.trim() } : {}),
+        }),
+      });
+      if (res.ok) {
+        setUserFeedback(`Usuario ${editingUser.name} actualizado en base de datos.`);
+      }
+    } catch {
+      // fallback local update
+    }
+
+    setTenant((prev) => ({
+      ...prev,
+      team: prev.team.map((u) =>
+        u.name === editingUser.originalName
+          ? { name: editingUser.name, role: editingUser.role, department: editingUser.department }
+          : u
+      ),
+    }));
+    setEditingUser(null);
+  }
+
+  async function handleCreateClient(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newClientName.trim()) return;
+    const lvl = tenant.clientLevels.find((l) => l.name === newClientLevel) || tenant.clientLevels[0];
+
+    try {
+      await fetch(`/api/t/${tenant.slug}/clients`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: newClientName.trim(),
+          contactName: newClientContact.trim(),
+          email: newClientEmail.trim(),
+          phone: newClientPhone.trim(),
+          levelName: lvl?.name,
+          notes: newClientNotes.trim(),
+        }),
+      });
+    } catch {
+      // local fallback
+    }
+
+    const createdId = `c-${Date.now()}`;
+    setTenant((prev) => ({
+      ...prev,
+      clients: [
+        {
+          id: createdId,
+          name: newClientName.trim(),
+          contactName: newClientContact.trim() || "Contacto principal",
+          email: newClientEmail.trim() || "sin-correo@cliente.com",
+          phone: newClientPhone.trim() || "Sin teléfono",
+          level: lvl?.name || "Estándar",
+          levelColor: lvl?.color || "#64748B",
+          slaHours: lvl?.slaHours || 48,
+          notes: newClientNotes.trim() || "Sin notas técnicas.",
+        },
+        ...prev.clients,
+      ],
+    }));
+    setSelectedClientId(createdId);
+    setNewClientName("");
+    setNewClientContact("");
+    setNewClientEmail("");
+    setNewClientPhone("");
+    setNewClientNotes("");
+    setShowNewClientModal(false);
   }
 
   function toggleNewUserPerm(perm: string) {
@@ -823,6 +950,16 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
             {/* Left: Search & Client List */}
             <div className="lg:col-span-5 space-y-3">
               <div className="bg-white p-3.5 rounded-2xl border border-slate-200 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-slate-700">Directorio de Clientes</span>
+                  <button
+                    onClick={() => setShowNewClientModal(true)}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-950"
+                    style={{ backgroundColor: tenant.primaryColor }}
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Nuevo Cliente
+                  </button>
+                </div>
                 <div className="relative">
                   <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
                   <input
@@ -1341,7 +1478,12 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
               {/* Add new user with granular permissions */}
               <form onSubmit={handleAddUser} className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
                 <p className="text-xs font-bold text-slate-700">Crear nuevo usuario con permisos específicos</p>
-                <div className="grid sm:grid-cols-3 gap-2.5">
+                {userFeedback && (
+                  <p className="text-xs px-3 py-2 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200">
+                    {userFeedback}
+                  </p>
+                )}
+                <div className="grid sm:grid-cols-2 gap-2.5">
                   <input
                     required
                     value={newUserName}
@@ -1350,21 +1492,40 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
                     className="text-xs border border-slate-200 rounded-xl px-3 py-2 bg-white"
                   />
                   <input
-                    value={newUserDept}
-                    onChange={(e) => setNewUserDept(e.target.value)}
-                    placeholder="Área (ej. Diseño)"
+                    required
+                    type="email"
+                    value={newUserEmail}
+                    onChange={(e) => setNewUserEmail(e.target.value)}
+                    placeholder="Correo electrónico (login)"
                     className="text-xs border border-slate-200 rounded-xl px-3 py-2 bg-white"
                   />
-                  <select
-                    value={newUserRole}
-                    onChange={(e) => setNewUserRole(e.target.value)}
+                  <input
+                    required
+                    type="password"
+                    minLength={6}
+                    value={newUserPassword}
+                    onChange={(e) => setNewUserPassword(e.target.value)}
+                    placeholder="Contraseña inicial (min 6)"
                     className="text-xs border border-slate-200 rounded-xl px-3 py-2 bg-white"
-                  >
-                    <option value="GERENCIA">GERENCIA</option>
-                    <option value="ADMIN">ADMIN</option>
-                    <option value="OPERATOR">OPERADOR</option>
-                    <option value="VIEWER">SOLO LECTURA</option>
-                  </select>
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      value={newUserDept}
+                      onChange={(e) => setNewUserDept(e.target.value)}
+                      placeholder="Área"
+                      className="text-xs border border-slate-200 rounded-xl px-3 py-2 bg-white"
+                    />
+                    <select
+                      value={newUserRole}
+                      onChange={(e) => setNewUserRole(e.target.value)}
+                      className="text-xs border border-slate-200 rounded-xl px-3 py-2 bg-white"
+                    >
+                      <option value="MANAGER">GERENCIA</option>
+                      <option value="ADMIN">ADMIN</option>
+                      <option value="OPERATOR">OPERADOR</option>
+                      <option value="VIEWER">SOLO LECTURA</option>
+                    </select>
+                  </div>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {ALL_PERMS.map((perm) => {
@@ -1409,9 +1570,27 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
                         ))}
                       </div>
                     </div>
-                    <span className="text-xs font-mono px-2.5 py-1 rounded-lg bg-slate-900 text-white">
-                      {u.role}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-mono px-2.5 py-1 rounded-lg bg-slate-900 text-white">
+                        {u.role}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditingUser({
+                            originalName: u.name,
+                            name: u.name,
+                            email: `${u.name.split(" ")[0].toLowerCase()}@${tenant.slug.replace("-", "")}.com`,
+                            department: u.department,
+                            role: u.role === "OWNER" ? "ADMIN" : u.role,
+                            password: "",
+                          })
+                        }
+                        className="text-xs px-2.5 py-1 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 font-semibold"
+                      >
+                        Editar
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -1514,6 +1693,186 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Edit User Modal */}
+      {editingUser && (
+        <div className="fixed inset-0 bg-slate-950/60 flex items-center justify-center p-4 z-50">
+          <form
+            onSubmit={handleSaveEditUser}
+            className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl"
+          >
+            <h3 className="font-bold text-lg text-slate-900">Modificar Usuario</h3>
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Nombre</label>
+                <input
+                  required
+                  value={editingUser.name}
+                  onChange={(e) => setEditingUser({ ...editingUser, name: e.target.value })}
+                  className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Correo del usuario</label>
+                <input
+                  required
+                  type="email"
+                  value={editingUser.email}
+                  onChange={(e) => setEditingUser({ ...editingUser, email: e.target.value })}
+                  className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Área</label>
+                  <input
+                    value={editingUser.department}
+                    onChange={(e) => setEditingUser({ ...editingUser, department: e.target.value })}
+                    className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Rol</label>
+                  <select
+                    value={editingUser.role}
+                    onChange={(e) => setEditingUser({ ...editingUser, role: e.target.value })}
+                    className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2 bg-white"
+                  >
+                    <option value="MANAGER">GERENCIA</option>
+                    <option value="ADMIN">ADMIN</option>
+                    <option value="OPERATOR">OPERADOR</option>
+                    <option value="VIEWER">SOLO LECTURA</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Nueva contraseña (opcional, dejar vacío para no cambiar)
+                </label>
+                <input
+                  type="password"
+                  value={editingUser.password}
+                  onChange={(e) => setEditingUser({ ...editingUser, password: e.target.value })}
+                  placeholder="••••••••"
+                  className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditingUser(null)}
+                className="px-4 py-2 text-sm rounded-xl border border-slate-200 text-slate-600"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 text-sm font-semibold rounded-xl text-slate-950"
+                style={{ backgroundColor: tenant.primaryColor }}
+              >
+                Guardar Cambios
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* New Client Modal */}
+      {showNewClientModal && (
+        <div className="fixed inset-0 bg-slate-950/60 flex items-center justify-center p-4 z-50">
+          <form
+            onSubmit={handleCreateClient}
+            className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl"
+          >
+            <h3 className="font-bold text-lg text-slate-900">Crear Nuevo Cliente</h3>
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Nombre del Cliente / Empresa</label>
+                <input
+                  required
+                  value={newClientName}
+                  onChange={(e) => setNewClientName(e.target.value)}
+                  placeholder="Ej. Distribuidora Caribe"
+                  className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Contacto</label>
+                  <input
+                    value={newClientContact}
+                    onChange={(e) => setNewClientContact(e.target.value)}
+                    placeholder="Nombre"
+                    className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Nivel de Cliente</label>
+                  <select
+                    value={newClientLevel}
+                    onChange={(e) => setNewClientLevel(e.target.value)}
+                    className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2 bg-white"
+                  >
+                    {tenant.clientLevels.map((l) => (
+                      <option key={l.name} value={l.name}>
+                        {l.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Teléfono</label>
+                  <input
+                    value={newClientPhone}
+                    onChange={(e) => setNewClientPhone(e.target.value)}
+                    placeholder="+1 809..."
+                    className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Correo</label>
+                  <input
+                    type="email"
+                    value={newClientEmail}
+                    onChange={(e) => setNewClientEmail(e.target.value)}
+                    placeholder="contacto@cliente.com"
+                    className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Notas técnicas / Producción</label>
+                <textarea
+                  rows={2}
+                  value={newClientNotes}
+                  onChange={(e) => setNewClientNotes(e.target.value)}
+                  placeholder="Ej. Prefiere papel mate, entregas por la mañana..."
+                  className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowNewClientModal(false)}
+                className="px-4 py-2 text-sm rounded-xl border border-slate-200 text-slate-600"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 text-sm font-semibold rounded-xl text-slate-950"
+                style={{ backgroundColor: tenant.primaryColor }}
+              >
+                Crear Cliente
+              </button>
+            </div>
+          </form>
         </div>
       )}
 
