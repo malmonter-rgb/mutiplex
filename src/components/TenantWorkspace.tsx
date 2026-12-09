@@ -40,8 +40,21 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
   const [newMessage, setNewMessage] = useState("");
   const [selectedProcessCode, setSelectedProcessCode] = useState<string>("");
   const [newProcTitle, setNewProcTitle] = useState("");
+  const [newProcQty, setNewProcQty] = useState("1,000");
   const [newProcClient, setNewProcClient] = useState(initialTenant.clients[0]?.name || "Nuevo Cliente");
   const [showNewModal, setShowNewModal] = useState(false);
+  const [editingOrder, setEditingOrder] = useState<{
+    id: string;
+    quantity: string;
+    productName: string;
+    clientName: string;
+    templateId: string;
+    priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
+    assignee: string;
+    startDate: string;
+    dueDate: string;
+  } | null>(null);
+  const [notifPermission, setNotifPermission] = useState<string>("default");
   const [reportNotice, setReportNotice] = useState<string | null>(null);
   const [clientSearch, setClientSearch] = useState("");
   const [clientLevelFilter, setClientLevelFilter] = useState("ALL");
@@ -131,7 +144,35 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => {});
     }
+    if (typeof window !== "undefined" && "Notification" in window) {
+      setNotifPermission(Notification.permission);
+    }
   }, []);
+
+  async function requestDeviceNotifications() {
+    if (typeof window === "undefined" || !("Notification" in window)) return;
+    const perm = await Notification.requestPermission();
+    setNotifPermission(perm);
+    if (perm === "granted") {
+      sendDeviceNotification(
+        `${tenant.name} — Notificaciones activas`,
+        "Recibirás alertas en este dispositivo cuando cambien etapas o se creen órdenes."
+      );
+    }
+  }
+
+  function sendDeviceNotification(title: string, body: string) {
+    if (typeof window === "undefined" || !("Notification" in window) || Notification.permission !== "granted") {
+      return;
+    }
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.ready
+        .then((reg) => reg.showNotification(title, { body, icon: logoDataUrl || "/icon.svg" }))
+        .catch(() => new Notification(title, { body }));
+    } else {
+      new Notification(title, { body });
+    }
+  }
 
   useEffect(() => {
     document.title = `${tenant.name} — Control de Procesos`;
@@ -500,10 +541,14 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
       return `${d} ${months[Math.max(0, parseInt(m, 10) - 1)]} ${y}`;
     };
 
+    const formattedTitle = newProcQty.trim()
+      ? `${newProcQty.trim()} — ${newProcTitle.trim()}`
+      : newProcTitle.trim();
+
     const created: TenantProcess = {
       id: `p-${Date.now()}`,
       code: newCode,
-      title: newProcTitle.trim(),
+      title: formattedTitle,
       clientName: selectedClient?.name || newProcClient.trim() || "Cliente General",
       clientLevel: level?.name || "Estándar",
       clientLevelColor: level?.color || "#64748B",
@@ -519,6 +564,7 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
       ],
     };
 
+    sendDeviceNotification(`Nueva orden: ${newCode}`, formattedTitle);
     setTenant((prev) => ({
       ...prev,
       processes: [created, ...prev.processes],
@@ -535,7 +581,69 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
       ],
     }));
     setNewProcTitle("");
+    setNewProcQty("1,000");
     setShowNewModal(false);
+  }
+
+  function handleSaveEditOrder(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingOrder || !editingOrder.productName.trim()) return;
+    const selectedClient = tenant.clients.find((c) => c.name === editingOrder.clientName);
+    const lvl = tenant.clientLevels.find((l) => l.name === selectedClient?.level);
+    const fullTitle = editingOrder.quantity.trim()
+      ? `${editingOrder.quantity.trim()} — ${editingOrder.productName.trim()}`
+      : editingOrder.productName.trim();
+
+    setTenant((prev) => ({
+      ...prev,
+      processes: prev.processes.map((p) => {
+        if (p.id !== editingOrder.id) return p;
+        const newStages = getTemplateStages(editingOrder.templateId);
+        const keepStage = newStages.some((s) => s.id === p.stageId) ? p.stageId : newStages[0]?.id || p.stageId;
+        return {
+          ...p,
+          title: fullTitle,
+          clientName: editingOrder.clientName,
+          clientLevel: lvl?.name || p.clientLevel,
+          clientLevelColor: lvl?.color || p.clientLevelColor,
+          templateId: editingOrder.templateId,
+          stageId: keepStage,
+          priority: editingOrder.priority,
+          assignee: editingOrder.assignee,
+          startDate: editingOrder.startDate,
+          dueDate: editingOrder.dueDate,
+        };
+      }),
+    }));
+    setEditingOrder(null);
+  }
+
+  function handleDeleteOrder(id: string, code: string) {
+    if (!window.confirm(`¿Seguro que deseas borrar la orden ${code}?`)) return;
+    setTenant((prev) => ({
+      ...prev,
+      processes: prev.processes.filter((p) => p.id !== id),
+    }));
+  }
+
+  function handleDeleteStage(stageId: string, name: string) {
+    if (!window.confirm(`¿Borrar la etapa "${name}"?`)) return;
+    setTenant((prev) => ({
+      ...prev,
+      stages: prev.stages.filter((s) => s.id !== stageId),
+      templates: prev.templates.map((t) => ({
+        ...t,
+        stageIds: t.stageIds.filter((id) => id !== stageId),
+      })),
+    }));
+  }
+
+  function handleDeleteTemplate(tplId: string, name: string) {
+    if (!window.confirm(`¿Borrar el proceso "${name}"?`)) return;
+    setTenant((prev) => ({
+      ...prev,
+      templates: prev.templates.filter((t) => t.id !== tplId),
+    }));
   }
 
   function handleSendMessage(e: React.FormEvent) {
@@ -954,6 +1062,31 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
                               </span>
                               <div className="flex flex-wrap items-center gap-2">
                                 <button
+                                  onClick={() => {
+                                    const parts = proc.title.split(" — ");
+                                    setEditingOrder({
+                                      id: proc.id,
+                                      quantity: parts.length > 1 ? parts[0] : "",
+                                      productName: parts.length > 1 ? parts.slice(1).join(" — ") : proc.title,
+                                      clientName: proc.clientName,
+                                      templateId: proc.templateId,
+                                      priority: proc.priority,
+                                      assignee: proc.assignee,
+                                      startDate: proc.startDate,
+                                      dueDate: proc.dueDate,
+                                    });
+                                  }}
+                                  className="text-xs font-medium px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50"
+                                >
+                                  Editar
+                                </button>
+                                <button
+                                  onClick={() => handleDeleteOrder(proc.id, proc.code)}
+                                  className="text-xs font-medium px-2.5 py-1.5 rounded-lg border border-red-200 text-red-700 bg-red-50 hover:bg-red-100"
+                                >
+                                  Borrar
+                                </button>
+                                <button
                                   onClick={() => setDrawerProcessId(proc.id)}
                                   className="text-xs font-medium px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50"
                                 >
@@ -1070,9 +1203,17 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
                   {tenant.stages.map((s) => (
                     <span
                       key={s.id}
-                      className="text-xs px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 font-medium border border-slate-200"
+                      className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 font-medium border border-slate-200"
                     >
                       {s.name} <span className="text-slate-400">({s.maxHours}h)</span>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteStage(s.id, s.name)}
+                        className="text-slate-400 hover:text-red-600 ml-1"
+                        title="Borrar etapa"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
                     </span>
                   ))}
                 </div>
@@ -1144,9 +1285,18 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
                           <h4 className="font-bold text-sm text-slate-900">{tpl.name}</h4>
                           <p className="text-xs text-slate-500">{tpl.description}</p>
                         </div>
-                        <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">
-                          {stages.length} etapas
-                        </span>
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">
+                            {stages.length} etapas
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteTemplate(tpl.id, tpl.name)}
+                            className="text-xs px-2.5 py-1 rounded-lg border border-red-200 text-red-700 bg-red-50 hover:bg-red-100 font-semibold"
+                          >
+                            Borrar
+                          </button>
+                        </div>
                       </div>
                       <div className="flex items-center flex-wrap gap-1.5 pt-1">
                         {stages.map((st, idx) => (
@@ -1617,14 +1767,29 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
         {/* TAB: ALERTS */}
         {activeTab === "alerts" && (
           <div className="p-4 sm:p-6 max-w-3xl w-full mx-auto space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="font-semibold text-slate-800">Centro de Alertas y Notificaciones</h3>
-              <button
-                onClick={markAllRead}
-                className="text-xs font-semibold text-slate-600 hover:text-slate-900 underline"
-              >
-                Marcar todas como leídas
-              </button>
+              <div className="flex items-center gap-3">
+                {notifPermission !== "granted" ? (
+                  <button
+                    onClick={requestDeviceNotifications}
+                    className="px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-950"
+                    style={{ backgroundColor: tenant.primaryColor }}
+                  >
+                    Activar notificaciones PC / Móvil
+                  </button>
+                ) : (
+                  <span className="text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg">
+                    ✓ Notificaciones activas en este dispositivo
+                  </span>
+                )}
+                <button
+                  onClick={markAllRead}
+                  className="text-xs font-semibold text-slate-600 hover:text-slate-900 underline"
+                >
+                  Marcar todas como leídas
+                </button>
+              </div>
             </div>
             <div className="space-y-2.5">
               {tenant.notifications.map((n) => (
@@ -2351,6 +2516,122 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
         </div>
       )}
 
+      {/* Edit Order Modal */}
+      {editingOrder && (
+        <div className="fixed inset-0 bg-slate-950/60 flex items-center justify-center p-4 z-50">
+          <form
+            onSubmit={handleSaveEditOrder}
+            className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl"
+          >
+            <h3 className="font-bold text-lg text-slate-900">Modificar {tenant.processSingular}</h3>
+            <div className="space-y-3">
+              <div className="grid grid-cols-3 gap-2.5">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Cantidad</label>
+                  <input
+                    value={editingOrder.quantity}
+                    onChange={(e) => setEditingOrder({ ...editingOrder, quantity: e.target.value })}
+                    placeholder="10,000"
+                    className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2"
+                  />
+                </div>
+                <div className="col-span-2">
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Producto</label>
+                  <input
+                    required
+                    value={editingOrder.productName}
+                    onChange={(e) => setEditingOrder({ ...editingOrder, productName: e.target.value })}
+                    className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Tipo de Proceso (Etapas)</label>
+                <select
+                  value={editingOrder.templateId}
+                  onChange={(e) => setEditingOrder({ ...editingOrder, templateId: e.target.value })}
+                  className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2 bg-white"
+                >
+                  {tenant.templates.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name} ({t.stageIds.length} etapas)
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Cliente</label>
+                  <select
+                    value={editingOrder.clientName}
+                    onChange={(e) => setEditingOrder({ ...editingOrder, clientName: e.target.value })}
+                    className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2 bg-white"
+                  >
+                    {tenant.clients.map((c) => (
+                      <option key={c.id} value={c.name}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Prioridad</label>
+                  <select
+                    value={editingOrder.priority}
+                    onChange={(e) =>
+                      setEditingOrder({
+                        ...editingOrder,
+                        priority: e.target.value as "LOW" | "MEDIUM" | "HIGH" | "URGENT",
+                      })
+                    }
+                    className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2 bg-white"
+                  >
+                    <option value="URGENT">URGENTE</option>
+                    <option value="HIGH">ALTA</option>
+                    <option value="MEDIUM">MEDIA</option>
+                    <option value="LOW">BAJA</option>
+                  </select>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Fecha Inicio</label>
+                  <input
+                    value={editingOrder.startDate}
+                    onChange={(e) => setEditingOrder({ ...editingOrder, startDate: e.target.value })}
+                    className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Fecha Fin</label>
+                  <input
+                    value={editingOrder.dueDate}
+                    onChange={(e) => setEditingOrder({ ...editingOrder, dueDate: e.target.value })}
+                    className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2"
+                  />
+                </div>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditingOrder(null)}
+                className="px-4 py-2 text-sm rounded-xl border border-slate-200 text-slate-600"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 text-sm font-semibold rounded-xl text-slate-950"
+                style={{ backgroundColor: tenant.primaryColor }}
+              >
+                Guardar Cambios
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       {/* New Process Modal */}
       {showNewModal && (
         <div className="fixed inset-0 bg-slate-950/60 flex items-center justify-center p-4 z-50">
@@ -2360,15 +2641,27 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
           >
             <h3 className="font-bold text-lg text-slate-900">Nueva {tenant.processSingular}</h3>
             <div className="space-y-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Título del trabajo</label>
-                <input
-                  required
-                  value={newProcTitle}
-                  onChange={(e) => setNewProcTitle(e.target.value)}
-                  placeholder="Ej. 5,000 Etiquetas Adhesivas Vinil Mate"
-                  className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2"
-                />
+              <div className="grid grid-cols-3 gap-2.5">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Cantidad</label>
+                  <input
+                    required
+                    value={newProcQty}
+                    onChange={(e) => setNewProcQty(e.target.value)}
+                    placeholder="Ej. 5,000"
+                    className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2"
+                  />
+                </div>
+                <div className="col-span-2">
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Nombre del producto</label>
+                  <input
+                    required
+                    value={newProcTitle}
+                    onChange={(e) => setNewProcTitle(e.target.value)}
+                    placeholder="Ej. Etiquetas Vinil Mate"
+                    className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2"
+                  />
+                </div>
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-600 mb-1">Tipo de Proceso (Etapas)</label>
