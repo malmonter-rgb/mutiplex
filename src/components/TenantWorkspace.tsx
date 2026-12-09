@@ -65,11 +65,12 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
   const [expandedOrders, setExpandedOrders] = useState<Record<string, boolean>>({});
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [stateLoaded, setStateLoaded] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
 
   // Load live state from Neon PostgreSQL so PC & Mobile stay 100% synced
   useEffect(() => {
     let active = true;
-    fetch(`/api/t/${initialTenant.slug}/state`)
+    fetch(`/api/t/${initialTenant.slug}/state`, { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (!active) return;
@@ -94,10 +95,12 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
   // Auto-save state to Neon PostgreSQL whenever anything changes
   useEffect(() => {
     if (!stateLoaded) return;
+    setSyncStatus("saving");
     const timer = setTimeout(() => {
       fetch(`/api/t/${tenant.slug}/state`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
+        cache: "no-store",
         body: JSON.stringify({
           workspaceState: {
             tenant,
@@ -107,8 +110,10 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
             teamPermissions,
           },
         }),
-      }).catch(() => {});
-    }, 450);
+      })
+        .then((r) => setSyncStatus(r.ok ? "saved" : "error"))
+        .catch(() => setSyncStatus("error"));
+    }, 350);
     return () => clearTimeout(timer);
   }, [stateLoaded, tenant, logoDataUrl, appBgColor, headerBgColor, teamPermissions]);
 
@@ -655,6 +660,15 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
           </div>
 
           <div className="flex items-center gap-2">
+            {syncStatus === "saving" && (
+              <span className="text-[11px] font-medium text-slate-500">Guardando...</span>
+            )}
+            {syncStatus === "saved" && (
+              <span className="text-[11px] font-semibold text-emerald-600">✓ Guardado</span>
+            )}
+            {syncStatus === "error" && (
+              <span className="text-[11px] font-semibold text-red-600">Error al guardar</span>
+            )}
             {slaBreaches.length > 0 && (
               <button
                 onClick={() => setActiveTab("alerts")}

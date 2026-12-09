@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireTenantContext } from "@/lib/tenant";
 
+export const dynamic = "force-dynamic";
+
 export async function GET(
   _req: Request,
   { params }: { params: Promise<{ slug: string }> }
@@ -14,7 +16,10 @@ export async function GET(
       select: { settings: true },
     });
     const settings = (tenant.settings as Record<string, unknown>) || {};
-    return NextResponse.json({ workspaceState: settings.workspaceState ?? null });
+    return NextResponse.json(
+      { workspaceState: settings.workspaceState ?? null },
+      { headers: { "Cache-Control": "no-store, max-age=0" } }
+    );
   } catch (err) {
     return NextResponse.json({ error: String(err) }, { status: 401 });
   }
@@ -45,7 +50,10 @@ export async function PUT(
       },
     });
 
-    return NextResponse.json({ ok: true });
+    return NextResponse.json(
+      { ok: true },
+      { headers: { "Cache-Control": "no-store, max-age=0" } }
+    );
   } catch (err) {
     return NextResponse.json({ error: String(err) }, { status: 400 });
   }

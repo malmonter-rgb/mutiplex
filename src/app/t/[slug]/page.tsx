@@ -1,7 +1,10 @@
 import { notFound, redirect } from "next/navigation";
-import { DEMO_TENANTS } from "@/lib/demo-tenants";
+import { DEMO_TENANTS, type TenantConfig } from "@/lib/demo-tenants";
 import { getSession } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
 import TenantWorkspace from "@/components/TenantWorkspace";
+
+export const dynamic = "force-dynamic";
 
 export default async function TenantPage({
   params,
@@ -9,9 +12,9 @@ export default async function TenantPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const tenant = DEMO_TENANTS[slug];
+  const fallbackTenant = DEMO_TENANTS[slug];
 
-  if (!tenant) {
+  if (!fallbackTenant) {
     notFound();
   }
 
@@ -20,5 +23,23 @@ export default async function TenantPage({
     redirect(`/t/${slug}/login`);
   }
 
-  return <TenantWorkspace initialTenant={tenant} />;
+  let initialTenant: TenantConfig = fallbackTenant;
+  try {
+    const dbTenant = await prisma.tenant.findUnique({
+      where: { slug },
+      select: { settings: true },
+    });
+    const settings = (dbTenant?.settings as Record<string, unknown>) || {};
+    const ws = settings.workspaceState as { tenant?: TenantConfig } | undefined;
+    if (ws?.tenant) {
+      initialTenant = {
+        ...fallbackTenant,
+        ...ws.tenant,
+      };
+    }
+  } catch {
+    // fallback to default if DB read fails
+  }
+
+  return <TenantWorkspace initialTenant={initialTenant} />;
 }
