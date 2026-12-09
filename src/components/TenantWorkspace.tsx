@@ -26,6 +26,9 @@ import {
   CalendarRange,
   GitBranch,
   ArrowUpDown,
+  ChevronDown,
+  ChevronUp,
+  Menu,
 } from "lucide-react";
 import type { TenantConfig, TenantProcess } from "@/lib/demo-tenants";
 
@@ -59,6 +62,59 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
   const [appBgColor, setAppBgColor] = useState<string>("#f8fafc");
   const [cardBgColor, setCardBgColor] = useState<string>("#ffffff");
   const [headerBgColor, setHeaderBgColor] = useState<string>("#ffffff");
+  const [expandedOrders, setExpandedOrders] = useState<Record<string, boolean>>({});
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [stateLoaded, setStateLoaded] = useState(false);
+
+  // Load live state from Neon PostgreSQL so PC & Mobile stay 100% synced
+  useEffect(() => {
+    let active = true;
+    fetch(`/api/t/${initialTenant.slug}/state`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!active) return;
+        const ws = data?.workspaceState;
+        if (ws?.tenant) {
+          setTenant(ws.tenant);
+          if (ws.logoDataUrl) setLogoDataUrl(ws.logoDataUrl);
+          if (ws.appBgColor) setAppBgColor(ws.appBgColor);
+          if (ws.headerBgColor) setHeaderBgColor(ws.headerBgColor);
+          if (ws.teamPermissions) setTeamPermissions(ws.teamPermissions);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setStateLoaded(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [initialTenant.slug]);
+
+  // Auto-save state to Neon PostgreSQL whenever anything changes
+  useEffect(() => {
+    if (!stateLoaded) return;
+    const timer = setTimeout(() => {
+      fetch(`/api/t/${tenant.slug}/state`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          workspaceState: {
+            tenant,
+            logoDataUrl,
+            appBgColor,
+            headerBgColor,
+            teamPermissions,
+          },
+        }),
+      }).catch(() => {});
+    }, 450);
+    return () => clearTimeout(timer);
+  }, [stateLoaded, tenant, logoDataUrl, appBgColor, headerBgColor, teamPermissions]);
+
+  function toggleOrderExpanded(id: string) {
+    setExpandedOrders((prev) => ({ ...prev, [id]: !prev[id] }));
+  }
 
   useEffect(() => {
     if ("serviceWorker" in navigator) {
@@ -570,7 +626,14 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
           className="border-b border-slate-200 px-4 sm:px-6 py-3.5 flex items-center justify-between gap-3 sticky top-0 z-20"
           style={{ backgroundColor: headerBgColor }}
         >
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              onClick={() => setMobileMenuOpen(true)}
+              className="md:hidden p-2 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 shrink-0"
+              aria-label="Abrir menú"
+            >
+              <Menu className="w-4 h-4" />
+            </button>
             <div
               className="md:hidden w-8 h-8 rounded-lg flex items-center justify-center text-slate-950 font-bold shrink-0 overflow-hidden"
               style={{ backgroundColor: tenant.primaryColor }}
@@ -730,129 +793,157 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
                       ? { label: "Ritmo lento", cls: "bg-amber-50 text-amber-800 border-amber-200" }
                       : { label: "A buen ritmo", cls: "bg-emerald-50 text-emerald-700 border-emerald-200" };
                     const isLast = currentIdx >= tplStages.length - 1;
+                    const isExpanded = Boolean(expandedOrders[proc.id]);
+                    const pct = tplStages.length ? Math.round(((currentIdx + 1) / tplStages.length) * 100) : 0;
 
                     return (
                       <div
                         key={proc.id}
-                        className={`bg-white rounded-2xl p-4 sm:p-5 shadow-sm border space-y-4 ${
+                        className={`bg-white rounded-2xl p-4 shadow-sm border space-y-3 ${
                           isOverdue ? "border-red-300 ring-1 ring-red-100" : "border-slate-200"
                         }`}
                       >
-                        {/* Top row: Code, Title, Client, Priority, Dates, Pace */}
-                        <div className="flex flex-wrap items-start justify-between gap-3">
-                          <div className="space-y-1 min-w-0">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="text-xs font-mono font-bold text-slate-500">{proc.code}</span>
-                              <span
-                                className="text-[11px] font-semibold px-2 py-0.5 rounded-full text-white"
-                                style={{ backgroundColor: proc.clientLevelColor }}
-                              >
-                                {proc.clientLevel}
-                              </span>
-                              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">
-                                {tpl?.name || "Proceso"} ({tplStages.length} etapas)
-                              </span>
-                              <span
-                                className={`text-[10px] font-bold px-2 py-0.5 rounded uppercase ${
-                                  proc.priority === "URGENT"
-                                    ? "bg-red-600 text-white"
-                                    : proc.priority === "HIGH"
-                                    ? "bg-amber-100 text-amber-900"
-                                    : "bg-slate-100 text-slate-600"
-                                }`}
-                              >
-                                {proc.priority}
-                              </span>
-                              <span className={`text-[11px] px-2 py-0.5 rounded-md border font-semibold ${pace.cls}`}>
-                                {pace.label}
-                              </span>
-                            </div>
-
-                            <button
-                              onClick={() => setDrawerProcessId(proc.id)}
-                              className="text-left font-bold text-base text-slate-900 hover:underline block"
-                            >
-                              {proc.title}
-                            </button>
-                            <p className="text-xs text-slate-500">
-                              Cliente: <strong className="text-slate-700">{proc.clientName}</strong> · Responsable: {proc.assignee}
-                            </p>
-                          </div>
-
-                          <div className="flex flex-col items-end gap-2 shrink-0">
-                            <span className="text-xs text-slate-500 flex items-center gap-1.5 bg-slate-50 px-2.5 py-1 rounded-lg border border-slate-200">
-                              <Clock className="w-3.5 h-3.5" /> {proc.startDate} → <strong>{proc.dueDate}</strong>
-                            </span>
-                            <div className="flex items-center gap-2">
-                              <a
-                                href={`/t/${tenant.slug}/track/${proc.code}`}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50"
-                              >
-                                Seguimiento <ExternalLink className="w-3 h-3" />
-                              </a>
-                              {!isLast && (
-                                <button
-                                  onClick={() => advanceStage(proc)}
-                                  className="inline-flex items-center gap-1 text-xs font-semibold px-3 py-1.5 rounded-lg text-slate-950 shadow-sm hover:opacity-95"
-                                  style={{ backgroundColor: tenant.primaryColor }}
+                        {/* Compact Header (Always visible; tap to expand/collapse) */}
+                        <div
+                          onClick={() => toggleOrderExpanded(proc.id)}
+                          className="cursor-pointer space-y-2"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="space-y-1 min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-xs font-mono font-bold text-slate-500">{proc.code}</span>
+                                <span
+                                  className="text-[10px] font-semibold px-2 py-0.5 rounded-full text-white"
+                                  style={{ backgroundColor: proc.clientLevelColor }}
                                 >
-                                  Completar etapa <ArrowRight className="w-3.5 h-3.5" />
-                                </button>
-                              )}
+                                  {proc.clientLevel}
+                                </span>
+                                <span
+                                  className={`text-[10px] font-bold px-2 py-0.5 rounded uppercase ${
+                                    proc.priority === "URGENT"
+                                      ? "bg-red-600 text-white"
+                                      : proc.priority === "HIGH"
+                                      ? "bg-amber-100 text-amber-900"
+                                      : "bg-slate-100 text-slate-600"
+                                  }`}
+                                >
+                                  {proc.priority}
+                                </span>
+                                <span className={`text-[10px] px-2 py-0.5 rounded-md border font-semibold ${pace.cls}`}>
+                                  {pace.label}
+                                </span>
+                              </div>
+                              <h4 className="font-bold text-sm sm:text-base text-slate-900 leading-snug">
+                                {proc.title}
+                              </h4>
+                              <p className="text-xs text-slate-500">
+                                {proc.clientName} · {tpl?.name || "Proceso"}
+                              </p>
                             </div>
+                            <span className="p-1.5 rounded-lg bg-slate-100 text-slate-600 shrink-0">
+                              {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                            </span>
                           </div>
+
+                          {/* Summarized mini dots + % when collapsed */}
+                          {!isExpanded && (
+                            <div className="flex items-center justify-between gap-2 pt-1">
+                              <div className="flex items-center">
+                                {tplStages.map((st, idx) => (
+                                  <React.Fragment key={st.id}>
+                                    <span
+                                      className={`w-2.5 h-2.5 rounded-full ${
+                                        idx <= currentIdx ? "bg-emerald-500" : "bg-slate-300"
+                                      }`}
+                                    />
+                                    {idx < tplStages.length - 1 && (
+                                      <span
+                                        className={`w-3.5 h-0.5 ${
+                                          idx < currentIdx ? "bg-emerald-500" : "bg-slate-200"
+                                        }`}
+                                      />
+                                    )}
+                                  </React.Fragment>
+                                ))}
+                              </div>
+                              <span className="text-xs font-bold text-emerald-700">
+                                {currentStage?.name} · {pct}%
+                              </span>
+                            </div>
+                          )}
                         </div>
 
-                        {/* Connected Dot Stepper (Soft Gray Pending -> Green Completed) */}
-                        <div className="pt-2 border-t border-slate-100 overflow-x-auto">
-                          <div className="flex items-start min-w-max py-1">
-                            {tplStages.map((st, idx) => {
-                              const isCompleted = idx < currentIdx || (idx === currentIdx && isLast);
-                              const isCurrent = idx === currentIdx && !isLast;
-                              return (
-                                <React.Fragment key={st.id}>
+                        {/* Expanded Content: Dates, Actions & Multi-row Full Stage Grid */}
+                        {isExpanded && (
+                          <div className="pt-3 border-t border-slate-100 space-y-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-xs text-slate-500 flex items-center gap-1.5 bg-slate-50 px-2.5 py-1 rounded-lg border border-slate-200">
+                                <Clock className="w-3.5 h-3.5" /> {proc.startDate} → <strong>{proc.dueDate}</strong>
+                              </span>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <button
+                                  onClick={() => setDrawerProcessId(proc.id)}
+                                  className="text-xs font-medium px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50"
+                                >
+                                  Actividades
+                                </button>
+                                <a
+                                  href={`/t/${tenant.slug}/track/${proc.code}`}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50"
+                                >
+                                  Seguimiento <ExternalLink className="w-3 h-3" />
+                                </a>
+                                {!isLast && (
                                   <button
+                                    onClick={() => advanceStage(proc)}
+                                    className="inline-flex items-center gap-1 text-xs font-semibold px-3 py-1.5 rounded-lg text-slate-950 shadow-sm hover:opacity-95"
+                                    style={{ backgroundColor: tenant.primaryColor }}
+                                  >
+                                    Completar etapa <ArrowRight className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* Responsive Multi-Row Stage Grid (Horizontal + Vertical wrap, never cut off) */}
+                            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2 pt-1">
+                              {tplStages.map((st, idx) => {
+                                const isCompleted = idx < currentIdx || (idx === currentIdx && isLast);
+                                const isCurrent = idx === currentIdx && !isLast;
+                                return (
+                                  <button
+                                    key={st.id}
                                     onClick={() => advanceStage(proc, st.id)}
-                                    title={`Mover a ${st.name}`}
-                                    className="flex flex-col items-center gap-1.5 group w-24 shrink-0"
+                                    className={`p-2.5 rounded-xl border text-left flex items-center gap-2 transition-all ${
+                                      isCompleted
+                                        ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                                        : isCurrent
+                                        ? "bg-amber-50 border-amber-300 text-slate-900 ring-1 ring-amber-200"
+                                        : "bg-slate-50 border-slate-200 text-slate-400 hover:bg-slate-100"
+                                    }`}
                                   >
                                     <span
-                                      className={`w-4 h-4 rounded-full flex items-center justify-center transition-all ${
+                                      className={`w-3.5 h-3.5 rounded-full shrink-0 flex items-center justify-center ${
                                         isCompleted
-                                          ? "bg-emerald-500 ring-4 ring-emerald-100"
+                                          ? "bg-emerald-500"
                                           : isCurrent
-                                          ? "bg-emerald-500 ring-4 ring-amber-200 scale-110"
-                                          : "bg-slate-300 group-hover:bg-slate-400"
+                                          ? "bg-emerald-500 ring-2 ring-amber-300"
+                                          : "bg-slate-300"
                                       }`}
                                     >
                                       {isCompleted && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
                                     </span>
-                                    <span
-                                      className={`text-[11px] text-center leading-tight px-1 ${
-                                        isCompleted
-                                          ? "text-emerald-700 font-semibold"
-                                          : isCurrent
-                                          ? "text-slate-900 font-bold"
-                                          : "text-slate-400 font-medium"
-                                      }`}
-                                    >
-                                      {st.name}
+                                    <span className="text-[11px] font-semibold leading-tight">
+                                      {idx + 1}. {st.name}
                                     </span>
                                   </button>
-                                  {idx < tplStages.length - 1 && (
-                                    <div
-                                      className={`h-0.5 w-8 sm:w-12 mt-2 shrink-0 transition-colors ${
-                                        idx < currentIdx ? "bg-emerald-500" : "bg-slate-200"
-                                      }`}
-                                    />
-                                  )}
-                                </React.Fragment>
-                              );
-                            })}
+                                );
+                              })}
+                            </div>
                           </div>
-                        </div>
+                        )}
                       </div>
                     );
                   })}
@@ -1735,22 +1826,82 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
         )}
       </div>
 
-      {/* Mobile Bottom Nav (PWA) */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 flex justify-around py-2 px-1 z-30">
+      {/* Mobile Slide-Out Full Menu Drawer */}
+      {mobileMenuOpen && (
+        <div className="md:hidden fixed inset-0 bg-slate-950/60 z-50 flex">
+          <div
+            className="w-72 max-w-[82vw] h-full text-white p-5 flex flex-col justify-between shadow-2xl"
+            style={{ backgroundColor: tenant.accentColor }}
+          >
+            <div className="space-y-5">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-base">{tenant.name}</span>
+                <button
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="p-1.5 rounded-lg bg-white/10 text-white"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <nav className="space-y-1.5">
+                {navItems.map((item) => {
+                  const active = activeTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      onClick={() => {
+                        setActiveTab(item.id);
+                        setMobileMenuOpen(false);
+                      }}
+                      className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium ${
+                        active ? "text-slate-950 font-semibold" : "text-slate-200 hover:bg-white/10"
+                      }`}
+                      style={active ? { backgroundColor: tenant.primaryColor } : undefined}
+                    >
+                      <span className="flex items-center gap-3">
+                        {item.icon}
+                        {item.label}
+                      </span>
+                      {item.badge ? (
+                        <span className="px-2 py-0.5 text-xs rounded-full bg-red-500 text-white font-bold">
+                          {item.badge}
+                        </span>
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </nav>
+            </div>
+            <button
+              onClick={async () => {
+                await fetch("/api/auth/logout", { method: "POST" });
+                window.location.href = `/t/${tenant.slug}/login`;
+              }}
+              className="w-full py-2.5 px-3 rounded-xl bg-white/10 text-xs font-semibold text-white"
+            >
+              Cerrar sesión
+            </button>
+          </div>
+          <div className="flex-1" onClick={() => setMobileMenuOpen(false)} />
+        </div>
+      )}
+
+      {/* Mobile Bottom Nav (Scrollable so ALL options are visible & reachable) */}
+      <nav className="md:hidden fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 flex overflow-x-auto gap-1 py-2 px-2 z-30">
         {navItems.map((item) => {
           const active = activeTab === item.id;
           return (
             <button
               key={item.id}
               onClick={() => setActiveTab(item.id)}
-              className={`relative flex flex-col items-center gap-0.5 px-2 py-1 rounded-lg text-[11px] font-medium ${
-                active ? "text-slate-950 font-bold" : "text-slate-500"
+              className={`relative shrink-0 min-w-[68px] flex flex-col items-center gap-0.5 px-2 py-1 rounded-lg text-[10px] font-medium ${
+                active ? "text-slate-950 font-bold bg-slate-100" : "text-slate-500"
               }`}
             >
               {item.icon}
-              <span>{item.id === "kanban" ? "Procesos" : item.label}</span>
+              <span className="truncate max-w-[66px]">{item.id === "kanban" ? "Órdenes" : item.label}</span>
               {item.badge ? (
-                <span className="absolute top-0 right-1 w-4 h-4 rounded-full bg-red-500 text-white text-[10px] flex items-center justify-center font-bold">
+                <span className="absolute top-0 right-1.5 w-4 h-4 rounded-full bg-red-500 text-white text-[10px] flex items-center justify-center font-bold">
                   {item.badge}
                 </span>
               ) : null}

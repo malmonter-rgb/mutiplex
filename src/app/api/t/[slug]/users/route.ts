@@ -34,7 +34,7 @@ export async function POST(
 ) {
   try {
     const { slug } = await params;
-    const ctx = await requireTenantContext(slug, Role.ADMIN);
+    const ctx = await requireTenantContext(slug, Role.MANAGER);
     const body = createUserSchema.parse(await req.json());
     const email = body.email.toLowerCase().trim();
 
@@ -76,7 +76,7 @@ export async function PATCH(
 ) {
   try {
     const { slug } = await params;
-    const ctx = await requireTenantContext(slug, Role.ADMIN);
+    const ctx = await requireTenantContext(slug, Role.MANAGER);
     const body = updateUserSchema.parse(await req.json());
     const email = body.email.toLowerCase().trim();
 
