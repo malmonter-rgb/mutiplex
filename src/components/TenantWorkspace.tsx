@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Kanban,
   MessageSquare,
@@ -49,6 +49,47 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
   const [sortBy, setSortBy] = useState<"priority" | "dueDate" | "pace" | "client">("priority");
   const [newProcTemplateId, setNewProcTemplateId] = useState<string>(initialTenant.templates[0]?.id || "");
   const [newProcPriority, setNewProcPriority] = useState<"LOW" | "MEDIUM" | "HIGH" | "URGENT">("HIGH");
+  const [newProcStartDate, setNewProcStartDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
+  const [newProcDueDate, setNewProcDueDate] = useState<string>(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 3);
+    return d.toISOString().slice(0, 10);
+  });
+  const [logoDataUrl, setLogoDataUrl] = useState<string | null>(null);
+  const [appBgColor, setAppBgColor] = useState<string>("#f8fafc");
+  const [cardBgColor, setCardBgColor] = useState<string>("#ffffff");
+  const [headerBgColor, setHeaderBgColor] = useState<string>("#ffffff");
+
+  useEffect(() => {
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
+  }, []);
+
+  useEffect(() => {
+    document.title = `${tenant.name} — Control de Procesos`;
+    if (logoDataUrl) {
+      let link = document.querySelector<HTMLLinkElement>("link[rel~='icon']");
+      if (!link) {
+        link = document.createElement("link");
+        link.rel = "icon";
+        document.head.appendChild(link);
+      }
+      link.href = logoDataUrl;
+    }
+  }, [tenant.name, logoDataUrl]);
+
+  function handleLogoUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setLogoDataUrl(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+  }
   const [newStageName, setNewStageName] = useState("");
   const [newStageHours, setNewStageHours] = useState("12");
   const [newTplName, setNewTplName] = useState("");
@@ -329,23 +370,30 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
     const tplId = newProcTemplateId || tenant.templates[0]?.id || "";
     const tplStages = getTemplateStages(tplId);
     const firstStage = tplStages[0] || tenant.stages[0];
-    const level = tenant.clientLevels[0];
+    const selectedClient = tenant.clients.find((c) => c.name === newProcClient) || tenant.clients[0];
+    const level = tenant.clientLevels.find((l) => l.name === selectedClient?.level) || tenant.clientLevels[0];
     const codePrefix = tenant.slug.slice(0, 2).toUpperCase();
     const newCode = `${codePrefix}-2025-00${tenant.processes.length + 1}`;
+    const formatDate = (iso: string) => {
+      if (!iso) return "Sin fecha";
+      const [y, m, d] = iso.split("-");
+      const months = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
+      return `${d} ${months[Math.max(0, parseInt(m, 10) - 1)]} ${y}`;
+    };
 
     const created: TenantProcess = {
       id: `p-${Date.now()}`,
       code: newCode,
       title: newProcTitle.trim(),
-      clientName: newProcClient.trim() || "Cliente General",
-      clientLevel: level.name,
-      clientLevelColor: level.color,
+      clientName: selectedClient?.name || newProcClient.trim() || "Cliente General",
+      clientLevel: level?.name || "Estándar",
+      clientLevelColor: level?.color || "#64748B",
       templateId: tplId,
       stageId: firstStage.id,
       priority: newProcPriority,
       assignee: tenant.team[0]?.name || "Sin asignar",
-      startDate: "09 Dic 2026",
-      dueDate: "12 Dic 2026",
+      startDate: formatDate(newProcStartDate),
+      dueDate: formatDate(newProcDueDate),
       hoursInStage: 0,
       activities: [
         { id: `a-${Date.now()}`, title: "Revisión inicial y validación", assignee: tenant.team[0]?.name || "Equipo", done: false },
@@ -448,7 +496,7 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
   );
 
   return (
-    <div className="min-h-screen flex flex-col md:flex-row bg-slate-50">
+    <div className="min-h-screen flex flex-col md:flex-row" style={{ backgroundColor: appBgColor }}>
       {/* Desktop Sidebar */}
       <aside
         className="hidden md:flex md:w-64 flex-col justify-between text-white p-5 shrink-0"
@@ -457,10 +505,14 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
         <div className="space-y-6">
           <div className="flex items-center gap-3">
             <div
-              className="w-10 h-10 rounded-xl flex items-center justify-center text-slate-950 font-bold shrink-0"
+              className="w-10 h-10 rounded-xl flex items-center justify-center text-slate-950 font-bold shrink-0 overflow-hidden"
               style={{ backgroundColor: tenant.primaryColor }}
             >
-              <Building2 className="w-5 h-5" />
+              {logoDataUrl ? (
+                <img src={logoDataUrl} alt={tenant.name} className="w-full h-full object-cover" />
+              ) : (
+                <Building2 className="w-5 h-5" />
+              )}
             </div>
             <div className="min-w-0">
               <h1 className="font-bold text-base truncate">{tenant.name}</h1>
@@ -514,13 +566,20 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0 pb-20 md:pb-0">
         {/* Top Bar */}
-        <header className="bg-white border-b border-slate-200 px-4 sm:px-6 py-3.5 flex items-center justify-between gap-3 sticky top-0 z-20">
+        <header
+          className="border-b border-slate-200 px-4 sm:px-6 py-3.5 flex items-center justify-between gap-3 sticky top-0 z-20"
+          style={{ backgroundColor: headerBgColor }}
+        >
           <div className="flex items-center gap-3 min-w-0">
             <div
-              className="md:hidden w-8 h-8 rounded-lg flex items-center justify-center text-slate-950 font-bold shrink-0"
+              className="md:hidden w-8 h-8 rounded-lg flex items-center justify-center text-slate-950 font-bold shrink-0 overflow-hidden"
               style={{ backgroundColor: tenant.primaryColor }}
             >
-              <Building2 className="w-4 h-4" />
+              {logoDataUrl ? (
+                <img src={logoDataUrl} alt={tenant.name} className="w-full h-full object-cover" />
+              ) : (
+                <Building2 className="w-4 h-4" />
+              )}
             </div>
             <div className="min-w-0">
               <h2 className="font-bold text-slate-900 truncate">
@@ -1084,12 +1143,17 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
                       .filter((p) => p.clientName === activeClient.name)
                       .map((p) => {
                         const stage = tenant.stages.find((s) => s.id === p.stageId);
+                        const tplStages = getTemplateStages(p.templateId);
+                        const currentIdx = Math.max(0, tplStages.findIndex((s) => s.id === p.stageId));
+                        const completedCount = currentIdx + 1;
+                        const pct = tplStages.length ? Math.round((completedCount / tplStages.length) * 100) : 0;
                         return (
                           <div
                             key={p.id}
                             className="p-3.5 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-3"
+                            style={{ backgroundColor: cardBgColor }}
                           >
-                            <div>
+                            <div className="space-y-1.5">
                               <div className="flex items-center gap-2">
                                 <span className="text-xs font-mono font-bold text-slate-500">{p.code}</span>
                                 <span
@@ -1099,8 +1163,33 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
                                   {stage?.name}
                                 </span>
                               </div>
-                              <p className="text-sm font-semibold text-slate-900 mt-1">{p.title}</p>
-                              <p className="text-xs text-slate-500">Responsable: {p.assignee} · Entrega: {p.dueDate}</p>
+                              <p className="text-sm font-semibold text-slate-900">{p.title}</p>
+                              <p className="text-xs text-slate-500">
+                                Responsable: {p.assignee} · {p.startDate} → {p.dueDate}
+                              </p>
+                              {/* Mini connected dot progress + % */}
+                              <div className="flex items-center gap-2 pt-1">
+                                <div className="flex items-center">
+                                  {tplStages.map((st, idx) => (
+                                    <React.Fragment key={st.id}>
+                                      <span
+                                        title={st.name}
+                                        className={`w-2.5 h-2.5 rounded-full ${
+                                          idx <= currentIdx ? "bg-emerald-500" : "bg-slate-300"
+                                        }`}
+                                      />
+                                      {idx < tplStages.length - 1 && (
+                                        <span
+                                          className={`w-3.5 h-0.5 ${
+                                            idx < currentIdx ? "bg-emerald-500" : "bg-slate-200"
+                                          }`}
+                                        />
+                                      )}
+                                    </React.Fragment>
+                                  ))}
+                                </div>
+                                <span className="text-xs font-bold text-emerald-700">{pct}%</span>
+                              </div>
                             </div>
                             <a
                               href={`/t/${tenant.slug}/track/${p.code}`}
@@ -1445,7 +1534,17 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
         {activeTab === "settings" && (
           <div className="p-4 sm:p-6 max-w-3xl w-full mx-auto space-y-5">
             <div className="bg-white p-5 rounded-2xl border border-slate-200 space-y-4">
-              <h3 className="font-bold text-slate-900">Configuración Marca Blanca — {tenant.name}</h3>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-bold text-slate-900">Personalización Marca Blanca — {tenant.name}</h3>
+                <a
+                  href={`/t/${tenant.slug}/widget`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 inline-flex items-center gap-1"
+                >
+                  Abrir Widget Compacto <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              </div>
               <div className="grid sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1">Nombre de la Empresa</label>
@@ -1456,16 +1555,53 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Color Principal</label>
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="color"
-                      value={tenant.primaryColor}
-                      onChange={(e) => setTenant((p) => ({ ...p, primaryColor: e.target.value }))}
-                      className="h-9 w-14 rounded border border-slate-200 cursor-pointer"
-                    />
-                    <span className="text-xs font-mono text-slate-500">{tenant.primaryColor}</span>
-                  </div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Logo (App, Icono y Favicon)
+                  </label>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleLogoUpload}
+                    className="w-full text-xs border border-slate-200 rounded-xl px-3 py-2 bg-slate-50"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Color Botones</label>
+                  <input
+                    type="color"
+                    value={tenant.primaryColor}
+                    onChange={(e) => setTenant((p) => ({ ...p, primaryColor: e.target.value }))}
+                    className="h-9 w-full rounded border border-slate-200 cursor-pointer"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Color Menú Lateral</label>
+                  <input
+                    type="color"
+                    value={tenant.accentColor}
+                    onChange={(e) => setTenant((p) => ({ ...p, accentColor: e.target.value }))}
+                    className="h-9 w-full rounded border border-slate-200 cursor-pointer"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Color Fondo</label>
+                  <input
+                    type="color"
+                    value={appBgColor}
+                    onChange={(e) => setAppBgColor(e.target.value)}
+                    className="h-9 w-full rounded border border-slate-200 cursor-pointer"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Color Barra Superior</label>
+                  <input
+                    type="color"
+                    value={headerBgColor}
+                    onChange={(e) => setHeaderBgColor(e.target.value)}
+                    className="h-9 w-full rounded border border-slate-200 cursor-pointer"
+                  />
                 </div>
               </div>
             </div>
@@ -1912,11 +2048,17 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1">Cliente</label>
-                  <input
+                  <select
                     value={newProcClient}
                     onChange={(e) => setNewProcClient(e.target.value)}
-                    className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2"
-                  />
+                    className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2 bg-white"
+                  >
+                    {tenant.clients.map((c) => (
+                      <option key={c.id} value={c.name}>
+                        {c.name} ({c.level})
+                      </option>
+                    ))}
+                  </select>
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1">Prioridad</label>
@@ -1930,6 +2072,28 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
                     <option value="MEDIUM">MEDIA</option>
                     <option value="LOW">BAJA</option>
                   </select>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Fecha de Inicio</label>
+                  <input
+                    type="date"
+                    required
+                    value={newProcStartDate}
+                    onChange={(e) => setNewProcStartDate(e.target.value)}
+                    className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Fecha de Finalización</label>
+                  <input
+                    type="date"
+                    required
+                    value={newProcDueDate}
+                    onChange={(e) => setNewProcDueDate(e.target.value)}
+                    className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2"
+                  />
                 </div>
               </div>
             </div>
