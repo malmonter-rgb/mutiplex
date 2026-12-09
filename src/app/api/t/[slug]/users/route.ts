@@ -20,6 +20,7 @@ const createUserSchema = z.object({
 });
 
 const updateUserSchema = z.object({
+  originalEmail: z.string().email().optional(),
   email: z.string().email(),
   name: z.string().min(2).optional(),
   password: z.string().min(6).optional(),
@@ -78,40 +79,49 @@ export async function PATCH(
     const { slug } = await params;
     const ctx = await requireTenantContext(slug, Role.MANAGER);
     const body = updateUserSchema.parse(await req.json());
-    const email = body.email.toLowerCase().trim();
+    const lookupEmail = (body.originalEmail || body.email).toLowerCase().trim();
+    const newEmail = body.email.toLowerCase().trim();
 
-    const user = await prisma.user.findUnique({ where: { email } });
+    let user = await prisma.user.findUnique({ where: { email: lookupEmail } });
+    if (!user && newEmail !== lookupEmail) {
+      user = await prisma.user.findUnique({ where: { email: newEmail } });
+    }
     if (!user) {
-      return NextResponse.json({ error: "Usuario no encontrado" }, { status: 404 });
-    }
-
-    const membership = await prisma.membership.findUnique({
-      where: { tenantId_userId: { tenantId: ctx.tenantId, userId: user.id } },
-    });
-    if (!membership) {
-      return NextResponse.json({ error: "Usuario no pertenece a esta empresa" }, { status: 403 });
-    }
-
-    if (body.name || body.password) {
+      // If user didn't exist yet in DB, create them with the new email & password
+      user = await prisma.user.create({
+        data: {
+          email: newEmail,
+          name: body.name?.trim() || newEmail.split("@")[0],
+          passwordHash: hashPassword(body.password || "OpsFlow2025!"),
+        },
+      });
+    } else {
       await prisma.user.update({
         where: { id: user.id },
         data: {
+          email: newEmail,
           ...(body.name ? { name: body.name.trim() } : {}),
           ...(body.password ? { passwordHash: hashPassword(body.password) } : {}),
         },
       });
     }
 
-    const updatedMembership = await prisma.membership.update({
-      where: { id: membership.id },
-      data: {
+    const updatedMembership = await prisma.membership.upsert({
+      where: { tenantId_userId: { tenantId: ctx.tenantId, userId: user.id } },
+      update: {
         ...(body.role ? { role: body.role } : {}),
         ...(body.department !== undefined ? { department: body.department } : {}),
         ...(body.active !== undefined ? { active: body.active } : {}),
       },
+      create: {
+        tenantId: ctx.tenantId,
+        userId: user.id,
+        role: body.role || Role.OPERATOR,
+        department: body.department,
+      },
     });
 
-    return NextResponse.json({ ok: true, membership: updatedMembership });
+    return NextResponse.json({ ok: true, email: newEmail, membership: updatedMembership });
   } catch (err) {
     return NextResponse.json({ error: err instanceof Error ? err.message : "Error modificando usuario" }, { status: 400 });
   }

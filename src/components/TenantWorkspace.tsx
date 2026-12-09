@@ -213,12 +213,15 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
   const [userFeedback, setUserFeedback] = useState<string | null>(null);
   const [editingUser, setEditingUser] = useState<{
     originalName: string;
+    originalEmail: string;
     name: string;
     email: string;
     department: string;
     role: string;
     password: string;
   } | null>(null);
+  const [newActivityTitle, setNewActivityTitle] = useState("");
+  const [newActivityAssignee, setNewActivityAssignee] = useState(initialTenant.team[0]?.name || "");
   const [showNewClientModal, setShowNewClientModal] = useState(false);
   const [editingClient, setEditingClient] = useState<{
     id: string;
@@ -286,6 +289,7 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          originalEmail: editingUser.originalEmail,
           email: editingUser.email,
           name: editingUser.name,
           role: editingUser.role,
@@ -294,7 +298,10 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
         }),
       });
       if (res.ok) {
-        setUserFeedback(`Usuario ${editingUser.name} actualizado en base de datos.`);
+        setUserFeedback(`✓ Usuario ${editingUser.name} (${editingUser.email}) actualizado en base de datos.`);
+      } else {
+        const d = await res.json().catch(() => ({}));
+        setUserFeedback(`Error al actualizar: ${d.error || "Verifica los datos"}`);
       }
     } catch {
       // fallback local update
@@ -646,9 +653,51 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
     }));
   }
 
+  function handleAssignActivity(e: React.FormEvent, proc: TenantProcess) {
+    e.preventDefault();
+    if (!newActivityTitle.trim()) return;
+    const assignee = newActivityAssignee || tenant.team[0]?.name || "Equipo";
+    const taskTitle = newActivityTitle.trim();
+    sendDeviceNotification(
+      `Responsabilidad asignada a ${assignee}`,
+      `${proc.code}: ${taskTitle}`
+    );
+    setTenant((prev) => ({
+      ...prev,
+      processes: prev.processes.map((p) =>
+        p.id === proc.id
+          ? {
+              ...p,
+              activities: [
+                ...p.activities,
+                { id: `act-${Date.now()}`, title: taskTitle, assignee, done: false },
+              ],
+            }
+          : p
+      ),
+      notifications: [
+        {
+          id: `n-${Date.now()}`,
+          title: `Responsabilidad asignada a ${assignee}`,
+          body: `${proc.code} — ${taskTitle}`,
+          type: "PROCESS_ASSIGNED",
+          read: false,
+          time: "Ahora",
+        },
+        ...prev.notifications,
+      ],
+    }));
+    setNewActivityTitle("");
+  }
+
   function handleSendMessage(e: React.FormEvent) {
     e.preventDefault();
     if (!newMessage.trim()) return;
+    const msgText = newMessage.trim();
+    sendDeviceNotification(
+      selectedProcessCode ? `Mensaje en ${selectedProcessCode}` : `Mensaje al equipo (${tenant.name})`,
+      msgText
+    );
     setTenant((prev) => ({
       ...prev,
       messages: [
@@ -657,10 +706,21 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
           sender: prev.team[0]?.name || "Usuario",
           role: prev.team[0]?.department || "Equipo",
           processCode: selectedProcessCode || undefined,
-          content: newMessage.trim(),
+          content: msgText,
           time: "Ahora",
         },
         ...prev.messages,
+      ],
+      notifications: [
+        {
+          id: `n-${Date.now()}`,
+          title: selectedProcessCode ? `Nuevo mensaje en ${selectedProcessCode}` : "Nuevo mensaje al equipo",
+          body: msgText.slice(0, 100),
+          type: "NEW_MESSAGE",
+          read: false,
+          time: "Ahora",
+        },
+        ...prev.notifications,
       ],
     }));
     setNewMessage("");
@@ -2065,16 +2125,18 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
                       </span>
                       <button
                         type="button"
-                        onClick={() =>
+                        onClick={() => {
+                          const guessedEmail = `${u.name.split(" ")[0].toLowerCase()}@${tenant.slug.replace("-", "")}.com`;
                           setEditingUser({
                             originalName: u.name,
+                            originalEmail: guessedEmail,
                             name: u.name,
-                            email: `${u.name.split(" ")[0].toLowerCase()}@${tenant.slug.replace("-", "")}.com`,
+                            email: guessedEmail,
                             department: u.department,
                             role: u.role === "OWNER" ? "ADMIN" : u.role,
                             password: "",
-                          })
-                        }
+                          });
+                        }}
                         className="text-xs px-2.5 py-1 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 font-semibold"
                       >
                         Editar
@@ -2202,22 +2264,62 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
                 </div>
               </div>
 
-              <div className="space-y-2">
-                <p className="text-xs font-bold text-slate-600">Actividades</p>
+              <div className="space-y-2.5">
+                <p className="text-xs font-bold text-slate-600">Actividades y Responsabilidades</p>
                 {drawerProcess.activities.map((a) => (
                   <button
                     key={a.id}
                     onClick={() => toggleActivity(drawerProcess.id, a.id)}
-                    className="w-full p-2.5 rounded-xl border border-slate-200 flex items-center gap-2 text-left text-xs"
+                    className="w-full p-2.5 rounded-xl border border-slate-200 flex items-center justify-between gap-2 text-left text-xs"
                   >
-                    {a.done ? (
-                      <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
-                    ) : (
-                      <Circle className="w-4 h-4 text-slate-400 shrink-0" />
-                    )}
-                    <span className={a.done ? "line-through text-slate-400" : "text-slate-800"}>{a.title}</span>
+                    <span className="flex items-center gap-2">
+                      {a.done ? (
+                        <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                      ) : (
+                        <Circle className="w-4 h-4 text-slate-400 shrink-0" />
+                      )}
+                      <span className={a.done ? "line-through text-slate-400" : "text-slate-800"}>{a.title}</span>
+                    </span>
+                    <span className="text-[10px] px-2 py-0.5 rounded bg-slate-100 text-slate-600 shrink-0">
+                      {a.assignee}
+                    </span>
                   </button>
                 ))}
+
+                {/* Assign new responsibility with notification */}
+                <form
+                  onSubmit={(e) => handleAssignActivity(e, drawerProcess)}
+                  className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2"
+                >
+                  <p className="text-[11px] font-bold text-slate-700">+ Asignar responsabilidad a un miembro</p>
+                  <input
+                    required
+                    value={newActivityTitle}
+                    onChange={(e) => setNewActivityTitle(e.target.value)}
+                    placeholder="Ej. Revisar troquel antes de impresión"
+                    className="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white"
+                  />
+                  <div className="flex gap-2">
+                    <select
+                      value={newActivityAssignee}
+                      onChange={(e) => setNewActivityAssignee(e.target.value)}
+                      className="flex-1 text-xs border border-slate-200 rounded-lg px-2 py-1.5 bg-white"
+                    >
+                      {tenant.team.map((m) => (
+                        <option key={m.name} value={m.name}>
+                          {m.name} ({m.department})
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="submit"
+                      className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-950"
+                      style={{ backgroundColor: tenant.primaryColor }}
+                    >
+                      Asignar
+                    </button>
+                  </div>
+                </form>
               </div>
             </div>
 
