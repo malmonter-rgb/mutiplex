@@ -1,0 +1,144 @@
+"use client";
+
+import React, { useState } from "react";
+import { useParams } from "next/navigation";
+import { Building2, CheckCircle2, Clock, PackageCheck, ThumbsUp } from "lucide-react";
+import { DEMO_TENANTS } from "@/lib/demo-tenants";
+
+export default function ClientTrackingPage() {
+  const params = useParams<{ slug: string; code: string }>();
+  const tenant = DEMO_TENANTS[params.slug];
+  const proc = tenant?.processes.find((p) => p.code.toLowerCase() === params.code?.toLowerCase());
+  const [approved, setApproved] = useState(false);
+
+  if (!tenant || !proc) {
+    return (
+      <main className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+        <div className="bg-white p-8 rounded-2xl border border-slate-200 max-w-md w-full text-center space-y-2">
+          <h1 className="font-bold text-lg text-slate-900">Orden no encontrada</h1>
+          <p className="text-sm text-slate-500">
+            Verifica el código de seguimiento o contacta directamente a tu asesor.
+          </p>
+        </div>
+      </main>
+    );
+  }
+
+  const currentStageIdx = tenant.stages.findIndex((s) => s.id === proc.stageId);
+  const currentStage = tenant.stages[currentStageIdx];
+  const needsApproval = currentStage?.name.toLowerCase().includes("aprob");
+
+  return (
+    <main className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4 sm:p-6">
+      <div className="max-w-xl w-full bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
+        {/* White-label Company Header (Zero mention of other tenants) */}
+        <div
+          className="p-6 text-white flex items-center justify-between gap-4"
+          style={{ backgroundColor: tenant.accentColor }}
+        >
+          <div className="flex items-center gap-3">
+            <div
+              className="w-11 h-11 rounded-xl flex items-center justify-center text-slate-950 font-bold"
+              style={{ backgroundColor: tenant.primaryColor }}
+            >
+              <Building2 className="w-6 h-6" />
+            </div>
+            <div>
+              <h1 className="font-bold text-lg">{tenant.name}</h1>
+              <p className="text-xs text-slate-300">Portal de Seguimiento en Vivo</p>
+            </div>
+          </div>
+          <span className="font-mono text-xs px-3 py-1 rounded-full bg-white/15">
+            {proc.code}
+          </span>
+        </div>
+
+        <div className="p-6 space-y-6">
+          <div className="space-y-1">
+            <span
+              className="inline-block text-[11px] font-semibold px-2.5 py-0.5 rounded-full text-white"
+              style={{ backgroundColor: proc.clientLevelColor }}
+            >
+              {proc.clientName} · {proc.clientLevel}
+            </span>
+            <h2 className="text-xl font-bold text-slate-900 pt-1">{proc.title}</h2>
+            <p className="text-xs text-slate-500 flex items-center gap-1.5">
+              <Clock className="w-3.5 h-3.5" /> Entrega estimada: <strong>{proc.dueDate}</strong>
+            </p>
+          </div>
+
+          {/* Stage Progress Timeline */}
+          <div className="space-y-3">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+              Progreso de tu pedido
+            </h3>
+            <div className="space-y-2.5">
+              {tenant.stages.map((st, idx) => {
+                const completed = idx < currentStageIdx;
+                const active = idx === currentStageIdx;
+                return (
+                  <div
+                    key={st.id}
+                    className={`flex items-center justify-between p-3 rounded-xl border ${
+                      active
+                        ? "border-slate-900 bg-slate-50"
+                        : completed
+                        ? "border-emerald-200 bg-emerald-50/40"
+                        : "border-slate-100 bg-white opacity-60"
+                    }`}
+                  >
+                    <div className="flex items-center gap-3">
+                      {completed ? (
+                        <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0" />
+                      ) : active ? (
+                        <PackageCheck
+                          className="w-5 h-5 shrink-0"
+                          style={{ color: tenant.primaryColor }}
+                        />
+                      ) : (
+                        <span className="w-5 h-5 rounded-full border-2 border-slate-300 shrink-0" />
+                      )}
+                      <span className={`text-sm ${active ? "font-bold text-slate-900" : "text-slate-700"}`}>
+                        {st.name}
+                      </span>
+                    </div>
+                    {active && (
+                      <span
+                        className="text-[11px] font-bold px-2.5 py-0.5 rounded-full text-slate-950"
+                        style={{ backgroundColor: tenant.primaryColor }}
+                      >
+                        Etapa Actual
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 1-Click Client Approval when in approval stage */}
+          {needsApproval && (
+            <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 space-y-3">
+              <p className="text-sm font-semibold text-amber-950">
+                Tu orden espera confirmación para pasar a producción.
+              </p>
+              {approved ? (
+                <div className="flex items-center gap-2 text-sm font-bold text-emerald-700">
+                  <CheckCircle2 className="w-5 h-5" /> ¡Diseño aprobado! Nuestro equipo ya fue notificado.
+                </div>
+              ) : (
+                <button
+                  onClick={() => setApproved(true)}
+                  className="w-full py-2.5 rounded-xl font-semibold text-sm text-slate-950 flex items-center justify-center gap-2 shadow-sm hover:opacity-95"
+                  style={{ backgroundColor: tenant.primaryColor }}
+                >
+                  <ThumbsUp className="w-4 h-4" /> Aprobar Diseño y Autorizar Producción
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </main>
+  );
+}

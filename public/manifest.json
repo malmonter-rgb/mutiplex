@@ -1,0 +1,16 @@
+{
+  "name": "OpsFlow — Control de Procesos Multiempresa",
+  "short_name": "OpsFlow",
+  "description": "Plataforma multiempresa de control de procesos, Kanban, mensajería interna, alertas y reportes.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#2563eb",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

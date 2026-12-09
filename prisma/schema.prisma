@@ -1,0 +1,319 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// ENUMS
+// ============================================================================
+
+enum Role {
+  OWNER
+  ADMIN
+  MANAGER
+  OPERATOR
+  VIEWER
+}
+
+enum ProcessStatus {
+  OPEN
+  IN_PROGRESS
+  BLOCKED
+  COMPLETED
+  CANCELLED
+}
+
+enum ProcessPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum ActivityStatus {
+  PENDING
+  IN_PROGRESS
+  DONE
+}
+
+enum NotificationType {
+  PROCESS_ASSIGNED
+  STAGE_CHANGED
+  SLA_WARNING
+  SLA_BREACH
+  ACTIVITY_ASSIGNED
+  NEW_MESSAGE
+  REPORT_READY
+  SYSTEM
+}
+
+enum ReportType {
+  DAILY
+  WEEKLY
+}
+
+// ============================================================================
+// CORE MULTI-TENANT & IDENTITY MODELS
+// ============================================================================
+
+model Tenant {
+  id             String   @id @default(cuid())
+  slug           String   @unique
+  name           String
+  logoUrl        String?
+  primaryColor   String   @default("#2563EB")
+  accentColor    String   @default("#1E293B")
+  timezone       String   @default("America/Mexico_City")
+  reportSchedule String?  @default("0 18 * * 1-5")
+  settings       Json     @default("{}")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  memberships      Membership[]
+  clientLevels     ClientLevel[]
+  clients          Client[]
+  processTemplates ProcessTemplate[]
+  stages           Stage[]
+  processes        Process[]
+  activities       Activity[]
+  messages         Message[]
+  notifications    Notification[]
+  reportLogs       ReportLog[]
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  avatarUrl    String?
+  isSuperAdmin Boolean  @default(false)
+  createdAt    DateTime @default(now())
+
+  memberships        Membership[]
+  assignedProcesses  Process[]      @relation("ProcessAssignee")
+  createdProcesses   Process[]      @relation("ProcessCreator")
+  assignedActivities Activity[]     @relation("ActivityAssignee")
+  sentMessages       Message[]      @relation("MessageSender")
+  receivedMessages   Message[]      @relation("MessageRecipient")
+  notifications      Notification[]
+}
+
+model Membership {
+  id         String   @id @default(cuid())
+  tenantId   String
+  userId     String
+  role       Role     @default(OPERATOR)
+  department String?
+  active     Boolean  @default(true)
+  createdAt  DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, userId])
+  @@index([tenantId, role])
+  @@index([tenantId, active])
+}
+
+// ============================================================================
+// CLIENTS & SLA LEVELS
+// ============================================================================
+
+model ClientLevel {
+  id       String @id @default(cuid())
+  tenantId String
+  name     String
+  color    String @default("#64748B")
+  priority Int    @default(1)
+  slaHours Int    @default(48)
+
+  tenant  Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  clients Client[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId, priority])
+}
+
+model Client {
+  id          String   @id @default(cuid())
+  tenantId    String
+  name        String
+  contactName String?
+  email       String?
+  phone       String?
+  levelId     String
+  notes       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  tenant    Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  level     ClientLevel @relation(fields: [levelId], references: [id], onDelete: Restrict)
+  processes Process[]
+
+  @@index([tenantId, name])
+  @@index([tenantId, levelId])
+}
+
+// ============================================================================
+// WORKFLOW TEMPLATES & STAGES
+// ============================================================================
+
+model ProcessTemplate {
+  id          String  @id @default(cuid())
+  tenantId    String
+  name        String
+  description String?
+  isDefault   Boolean @default(false)
+
+  tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  stages    Stage[]
+  processes Process[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId, isDefault])
+}
+
+model Stage {
+  id         String  @id @default(cuid())
+  tenantId   String
+  templateId String
+  name       String
+  color      String  @default("#3B82F6")
+  order      Int
+  maxHours   Int?
+  isFinal    Boolean @default(false)
+
+  tenant    Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  template  ProcessTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  processes Process[]
+
+  @@unique([tenantId, templateId, order])
+  @@index([tenantId, templateId])
+}
+
+// ============================================================================
+// PROCESSES / ORDERS & ACTIVITIES
+// ============================================================================
+
+model Process {
+  id             String          @id @default(cuid())
+  tenantId       String
+  code           String
+  title          String
+  description    String?
+  clientId       String
+  templateId     String
+  currentStageId String
+  priority       ProcessPriority @default(MEDIUM)
+  status         ProcessStatus   @default(OPEN)
+  dueDate        DateTime?
+  assignedToId   String?
+  createdById    String
+  stageEnteredAt DateTime        @default(now())
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  tenant       Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  client       Client          @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  template     ProcessTemplate @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  currentStage Stage           @relation(fields: [currentStageId], references: [id], onDelete: Restrict)
+  assignedTo   User?           @relation("ProcessAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  createdBy    User            @relation("ProcessCreator", fields: [createdById], references: [id], onDelete: Restrict)
+
+  activities    Activity[]
+  messages      Message[]
+  notifications Notification[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId, status])
+  @@index([tenantId, currentStageId])
+  @@index([tenantId, clientId])
+  @@index([tenantId, assignedToId])
+  @@index([tenantId, status, stageEnteredAt])
+  @@index([tenantId, dueDate])
+}
+
+model Activity {
+  id           String         @id @default(cuid())
+  tenantId     String
+  processId    String
+  title        String
+  description  String?
+  assignedToId String?
+  status       ActivityStatus @default(PENDING)
+  dueDate      DateTime?
+  completedAt  DateTime?
+  createdAt    DateTime       @default(now())
+
+  tenant     Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  process    Process @relation(fields: [processId], references: [id], onDelete: Cascade)
+  assignedTo User?   @relation("ActivityAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, processId])
+  @@index([tenantId, assignedToId, status])
+  @@index([tenantId, status, dueDate])
+}
+
+// ============================================================================
+// MESSAGING, NOTIFICATIONS & REPORTS
+// ============================================================================
+
+model Message {
+  id            String   @id @default(cuid())
+  tenantId      String
+  processId     String?
+  senderId      String
+  recipientId   String?
+  channel       String?
+  content       String
+  attachmentUrl String?
+  createdAt     DateTime @default(now())
+
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  process   Process? @relation(fields: [processId], references: [id], onDelete: Cascade)
+  sender    User     @relation("MessageSender", fields: [senderId], references: [id], onDelete: Cascade)
+  recipient User?    @relation("MessageRecipient", fields: [recipientId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, processId, createdAt])
+  @@index([tenantId, recipientId, createdAt])
+  @@index([tenantId, channel, createdAt])
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  tenantId  String
+  userId    String
+  type      NotificationType
+  title     String
+  body      String
+  processId String?
+  read      Boolean          @default(false)
+  createdAt DateTime         @default(now())
+
+  tenant  Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  process Process? @relation(fields: [processId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, userId, read, createdAt])
+  @@index([tenantId, processId])
+}
+
+model ReportLog {
+  id          String     @id @default(cuid())
+  tenantId    String
+  type        ReportType
+  periodStart DateTime
+  periodEnd   DateTime
+  summaryJson Json
+  generatedAt DateTime   @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, type, generatedAt])
+  @@index([tenantId, periodStart, periodEnd])
+}
