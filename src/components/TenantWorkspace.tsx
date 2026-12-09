@@ -67,6 +67,7 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
   ]);
   const [newMachineName, setNewMachineName] = useState("");
   const [newMachineType, setNewMachineType] = useState("Impresión");
+  const [ganttOffsetDays, setGanttOffsetDays] = useState(0);
   const [reportNotice, setReportNotice] = useState<string | null>(null);
   const [clientSearch, setClientSearch] = useState("");
   const [clientLevelFilter, setClientLevelFilter] = useState("ALL");
@@ -1678,8 +1679,65 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
 
         {/* TAB: CAPACITY / GANTT */}
         {activeTab === "capacity" && (() => {
-          const days = ["Hoy", "Mañana", "Día 3", "Día 4", "Día 5", "Día 6", "Día 7"];
-          const maxPerMember = 3; // Capacidad recomendada simultánea por persona
+          const WINDOW_DAYS = 15;
+          const monthsEs = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
+          const weekdaysEs = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
+
+          const today = new Date();
+          today.setHours(0, 0, 0, 0);
+
+          const windowStart = new Date(today);
+          windowStart.setDate(today.getDate() + ganttOffsetDays);
+
+          const calendarDays = Array.from({ length: WINDOW_DAYS }, (_, i) => {
+            const d = new Date(windowStart);
+            d.setDate(windowStart.getDate() + i);
+            const isToday = d.getTime() === today.getTime();
+            return {
+              date: d,
+              dayNum: String(d.getDate()).padStart(2, "0"),
+              monthShort: monthsEs[d.getMonth()],
+              weekday: weekdaysEs[d.getDay()],
+              isToday,
+            };
+          });
+
+          function parseSpanishDate(str: string): Date | null {
+            if (!str) return null;
+            // Handle ISO YYYY-MM-DD
+            if (/^\d{4}-\d{2}-\d{2}$/.test(str.trim())) {
+              const [y, m, d] = str.trim().split("-").map(Number);
+              return new Date(y, m - 1, d);
+            }
+            // Handle "12 Dic 2026"
+            const parts = str.trim().split(/\s+/);
+            if (parts.length >= 3) {
+              const day = parseInt(parts[0], 10);
+              const mIdx = monthsEs.findIndex((m) => m.toLowerCase() === parts[1].slice(0, 3).toLowerCase());
+              const year = parseInt(parts[2], 10);
+              if (!isNaN(day) && mIdx >= 0 && !isNaN(year)) {
+                return new Date(year, mIdx, day);
+              }
+            }
+            return null;
+          }
+
+          function getCalendarBar(startStr: string, endStr: string): { colStart: number; colSpan: number } | null {
+            const sDate = parseSpanishDate(startStr) || today;
+            const eDate = parseSpanishDate(endStr) || new Date(sDate.getTime() + 2 * 86400000);
+            const diffStart = Math.round((sDate.getTime() - windowStart.getTime()) / 86400000);
+            const diffEnd = Math.round((eDate.getTime() - windowStart.getTime()) / 86400000);
+
+            if (diffEnd < 0 || diffStart >= WINDOW_DAYS) return null;
+            const clampedStart = Math.max(0, diffStart);
+            const clampedEnd = Math.min(WINDOW_DAYS - 1, Math.max(clampedStart, diffEnd));
+            return {
+              colStart: clampedStart + 1,
+              colSpan: clampedEnd - clampedStart + 1,
+            };
+          }
+
+          const maxPerMember = 3;
           const totalCapacity = Math.max(tenant.team.length * maxPerMember, 1);
           const overallPct = Math.min(100, Math.round((tenant.processes.length / totalCapacity) * 100));
           const statusInfo =
@@ -1701,17 +1759,8 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
                   dot: "bg-red-500",
                 };
 
-          function getBarSpan(dueDate: string): { start: number; span: number } {
-            const d = dueDate.toLowerCase();
-            if (d.includes("hoy")) return { start: 0, span: 1 };
-            if (d.includes("mañana")) return { start: 0, span: 2 };
-            const match = d.match(/(\d+)/);
-            const num = match ? Math.min(7, Math.max(2, parseInt(match[1], 10))) : 3;
-            return { start: 0, span: num };
-          }
-
           return (
-            <div className="p-4 sm:p-6 max-w-6xl w-full mx-auto space-y-5">
+            <div className="p-4 sm:p-6 max-w-7xl w-full mx-auto space-y-5">
               {/* Semáforo de decisión */}
               <div className={`p-4 rounded-2xl border flex flex-wrap items-center justify-between gap-4 ${statusInfo.bg}`}>
                 <div className="flex items-center gap-3">
@@ -1732,28 +1781,72 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
                 </button>
               </div>
 
-              {/* Diagrama Gantt por Equipo */}
+              {/* Diagrama Gantt Calendario Real (15 días + Deslizador) */}
               <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
-                <div className="p-4 border-b border-slate-100 flex items-center justify-between">
+                <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h3 className="font-bold text-slate-900 text-sm">
-                      Diagrama Gantt — Disponibilidad de Equipos y Procesos (7 días)
+                      Calendario Gantt — 15 días en pantalla ({calendarDays[0].dayNum} {calendarDays[0].monthShort} → {calendarDays[WINDOW_DAYS - 1].dayNum} {calendarDays[WINDOW_DAYS - 1].monthShort})
                     </h3>
                     <p className="text-xs text-slate-500">
-                      Visualiza la carga por responsable y los espacios libres para nuevos clientes.
+                      Las barras se ubican exactamente desde su fecha de inicio hasta su fecha de entrega.
                     </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <button
+                      onClick={() => setGanttOffsetDays((d) => d - 7)}
+                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 font-semibold"
+                    >
+                      ← -7d
+                    </button>
+                    <button
+                      onClick={() => setGanttOffsetDays(0)}
+                      className="px-2.5 py-1.5 rounded-lg bg-slate-900 text-white font-semibold"
+                    >
+                      Hoy
+                    </button>
+                    <button
+                      onClick={() => setGanttOffsetDays((d) => d + 7)}
+                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 font-semibold"
+                    >
+                      +7d →
+                    </button>
                   </div>
                 </div>
 
+                {/* Deslizador de fechas (-15 a +60 días) */}
+                <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center gap-3 text-xs">
+                  <span className="font-semibold text-slate-600 shrink-0">Deslizar fechas:</span>
+                  <input
+                    type="range"
+                    min={-15}
+                    max={60}
+                    value={ganttOffsetDays}
+                    onChange={(e) => setGanttOffsetDays(Number(e.target.value))}
+                    className="flex-1 accent-slate-900 cursor-pointer"
+                  />
+                  <span className="font-mono text-[11px] text-slate-500 shrink-0 w-16 text-right">
+                    {ganttOffsetDays >= 0 ? `+${ganttOffsetDays}d` : `${ganttOffsetDays}d`}
+                  </span>
+                </div>
+
                 <div className="overflow-x-auto">
-                  <div className="min-w-[760px]">
-                    {/* Header days */}
-                    <div className="grid grid-cols-12 bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
-                      <div className="col-span-3 p-3 border-r border-slate-200">Equipo / Responsable</div>
-                      <div className="col-span-9 grid grid-cols-7">
-                        {days.map((d) => (
-                          <div key={d} className="p-3 text-center border-r last:border-r-0 border-slate-200">
-                            {d}
+                  <div className="min-w-[1050px]">
+                    {/* Header calendar dates (15 columns) */}
+                    <div className="grid grid-cols-[210px_1fr] bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600">
+                      <div className="p-3 border-r border-slate-200">Equipo / Responsable</div>
+                      <div className="grid" style={{ gridTemplateColumns: `repeat(${WINDOW_DAYS}, minmax(0, 1fr))` }}>
+                        {calendarDays.map((d, i) => (
+                          <div
+                            key={i}
+                            className={`py-2 px-1 text-center border-r last:border-r-0 border-slate-200 ${
+                              d.isToday ? "bg-amber-100 text-amber-950 font-bold" : ""
+                            }`}
+                          >
+                            <div className="text-[10px] opacity-75">{d.isToday ? "HOY" : d.weekday}</div>
+                            <div>
+                              {d.dayNum} {d.monthShort}
+                            </div>
                           </div>
                         ))}
                       </div>
@@ -1764,8 +1857,8 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
                       const memberProcs = tenant.processes.filter((p) => p.assignee === member.name);
                       const loadPct = Math.min(100, Math.round((memberProcs.length / maxPerMember) * 100));
                       return (
-                        <div key={member.name} className="grid grid-cols-12 border-b last:border-b-0 border-slate-100">
-                          <div className="col-span-3 p-3.5 border-r border-slate-200 space-y-1.5">
+                        <div key={member.name} className="grid grid-cols-[210px_1fr] border-b last:border-b-0 border-slate-100">
+                          <div className="p-3.5 border-r border-slate-200 space-y-1.5">
                             <div className="flex items-center justify-between gap-2">
                               <p className="font-semibold text-sm text-slate-900 truncate">{member.name}</p>
                               <span
@@ -1792,20 +1885,25 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
                             </div>
                           </div>
 
-                          <div className="col-span-9 p-2.5 space-y-2 bg-white">
+                          <div className="p-2 space-y-2 bg-white">
                             {memberProcs.length > 0 ? (
                               memberProcs.map((proc) => {
                                 const stage = tenant.stages.find((s) => s.id === proc.stageId);
-                                const { start, span } = getBarSpan(proc.dueDate);
+                                const bar = getCalendarBar(proc.startDate, proc.dueDate);
+                                if (!bar) return null;
                                 return (
-                                  <div key={proc.id} className="grid grid-cols-7 gap-1 items-center">
+                                  <div
+                                    key={proc.id}
+                                    className="grid gap-0.5 items-center"
+                                    style={{ gridTemplateColumns: `repeat(${WINDOW_DAYS}, minmax(0, 1fr))` }}
+                                  >
                                     <div
                                       style={{
-                                        gridColumn: `${start + 1} / span ${span}`,
+                                        gridColumn: `${bar.colStart} / span ${bar.colSpan}`,
                                         backgroundColor: stage?.color || tenant.primaryColor,
                                       }}
-                                      className="rounded-lg px-2.5 py-1.5 text-white text-xs shadow-sm flex items-center justify-between gap-2 overflow-hidden"
-                                      title={`${proc.code} — ${proc.title} (${proc.clientName})`}
+                                      className="rounded-lg px-2 py-1.5 text-white text-[11px] shadow-sm flex items-center justify-between gap-1.5 overflow-hidden"
+                                      title={`${proc.code} — ${proc.title} (${proc.startDate} → ${proc.dueDate})`}
                                     >
                                       <span className="font-semibold truncate">
                                         {proc.code} · {proc.clientName}
@@ -1819,7 +1917,7 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
                               })
                             ) : (
                               <div className="h-full min-h-[44px] flex items-center justify-center rounded-xl border border-dashed border-emerald-300 bg-emerald-50/40 text-xs font-medium text-emerald-700">
-                                Disponible toda la semana — listo para nuevos clientes
+                                Disponible en este período — listo para nuevos clientes
                               </div>
                             )}
                           </div>
