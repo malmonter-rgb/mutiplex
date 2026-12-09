@@ -1,17 +1,39 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { Building2, CheckCircle2, Clock, PackageCheck, ThumbsUp } from "lucide-react";
-import { DEMO_TENANTS } from "@/lib/demo-tenants";
+import type { TenantProcess, TenantStage } from "@/lib/demo-tenants";
+
+interface TrackData {
+  tenant: { name: string; primaryColor: string; accentColor: string };
+  process: TenantProcess;
+  stages: TenantStage[];
+}
 
 export default function ClientTrackingPage() {
   const params = useParams<{ slug: string; code: string }>();
-  const tenant = DEMO_TENANTS[params.slug];
-  const proc = tenant?.processes.find((p) => p.code.toLowerCase() === params.code?.toLowerCase());
+  const [data, setData] = useState<TrackData | null>(null);
+  const [loading, setLoading] = useState(true);
   const [approved, setApproved] = useState(false);
 
-  if (!tenant || !proc) {
+  useEffect(() => {
+    fetch(`/api/t/${params.slug}/track/${encodeURIComponent(params.code)}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setData(d))
+      .catch(() => setData(null))
+      .finally(() => setLoading(false));
+  }, [params.slug, params.code]);
+
+  if (loading) {
+    return (
+      <main className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+        <p className="text-sm text-slate-500">Cargando seguimiento en vivo...</p>
+      </main>
+    );
+  }
+
+  if (!data) {
     return (
       <main className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
         <div className="bg-white p-8 rounded-2xl border border-slate-200 max-w-md w-full text-center space-y-2">
@@ -24,14 +46,14 @@ export default function ClientTrackingPage() {
     );
   }
 
-  const currentStageIdx = tenant.stages.findIndex((s) => s.id === proc.stageId);
-  const currentStage = tenant.stages[currentStageIdx];
+  const { tenant, process: proc, stages } = data;
+  const currentStageIdx = Math.max(0, stages.findIndex((s) => s.id === proc.stageId));
+  const currentStage = stages[currentStageIdx];
   const needsApproval = currentStage?.name.toLowerCase().includes("aprob");
 
   return (
     <main className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4 sm:p-6">
       <div className="max-w-xl w-full bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
-        {/* White-label Company Header (Zero mention of other tenants) */}
         <div
           className="p-6 text-white flex items-center justify-between gap-4"
           style={{ backgroundColor: tenant.accentColor }}
@@ -63,17 +85,16 @@ export default function ClientTrackingPage() {
             </span>
             <h2 className="text-xl font-bold text-slate-900 pt-1">{proc.title}</h2>
             <p className="text-xs text-slate-500 flex items-center gap-1.5">
-              <Clock className="w-3.5 h-3.5" /> Entrega estimada: <strong>{proc.dueDate}</strong>
+              <Clock className="w-3.5 h-3.5" /> {proc.startDate} → <strong>{proc.dueDate}</strong>
             </p>
           </div>
 
-          {/* Stage Progress Timeline */}
           <div className="space-y-3">
             <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
               Progreso de tu pedido
             </h3>
             <div className="space-y-2.5">
-              {tenant.stages.map((st, idx) => {
+              {stages.map((st, idx) => {
                 const completed = idx < currentStageIdx;
                 const active = idx === currentStageIdx;
                 return (
@@ -116,7 +137,6 @@ export default function ClientTrackingPage() {
             </div>
           </div>
 
-          {/* 1-Click Client Approval when in approval stage */}
           {needsApproval && (
             <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 space-y-3">
               <p className="text-sm font-semibold text-amber-950">

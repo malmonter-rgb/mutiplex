@@ -226,6 +226,17 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
 
   function sendDeviceNotification(title: string, body: string) {
     playNotificationSound();
+    // Native Android APK bridge notification (with system sound & vibration)
+    if (typeof window !== "undefined") {
+      const bridge = (window as unknown as { AndroidNotify?: { show: (t: string, b: string) => void } }).AndroidNotify;
+      if (bridge) {
+        try {
+          bridge.show(title, body);
+        } catch {
+          // ignore
+        }
+      }
+    }
     if (typeof window === "undefined" || !("Notification" in window) || Notification.permission !== "granted") {
       return;
     }
@@ -1153,6 +1164,12 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
                               </h4>
                               <p className="text-xs text-slate-500">
                                 {proc.clientName} · {tpl?.name || "Proceso"}
+                                {proc.assignee ? (
+                                  <>
+                                    {" · "}
+                                    <span className="font-semibold text-slate-700">Responsable: {proc.assignee}</span>
+                                  </>
+                                ) : null}
                               </p>
                             </div>
                             <span className="p-1.5 rounded-lg bg-slate-100 text-slate-600 shrink-0">
@@ -2673,6 +2690,67 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
                       style={{ backgroundColor: tenant.primaryColor }}
                     >
                       Asignar
+                    </button>
+                  </div>
+                </form>
+
+                {/* Quick Direct Message to Order Assignee */}
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!newMessage.trim()) return;
+                    const msgText = newMessage.trim();
+                    const notifId = `n-${Date.now()}`;
+                    setLastNotifId(notifId);
+                    sendDeviceNotification(
+                      `Mensaje para ${drawerProcess.assignee || "Responsable"} (${drawerProcess.code})`,
+                      msgText
+                    );
+                    setTenant((prev) => ({
+                      ...prev,
+                      messages: [
+                        {
+                          id: `m-${Date.now()}`,
+                          sender: prev.team[0]?.name || "Dirección",
+                          role: prev.team[0]?.department || "Equipo",
+                          processCode: drawerProcess.code,
+                          content: `Para ${drawerProcess.assignee || "Equipo"}: ${msgText}`,
+                          time: "Ahora",
+                        },
+                        ...prev.messages,
+                      ],
+                      notifications: [
+                        {
+                          id: notifId,
+                          title: `Mensaje para ${drawerProcess.assignee || "Responsable"} (${drawerProcess.code})`,
+                          body: msgText.slice(0, 100),
+                          type: "NEW_MESSAGE",
+                          read: false,
+                          time: "Ahora",
+                        },
+                        ...prev.notifications,
+                      ],
+                    }));
+                    setNewMessage("");
+                  }}
+                  className="p-3 rounded-xl bg-amber-50/70 border border-amber-200 space-y-2"
+                >
+                  <p className="text-[11px] font-bold text-amber-950">
+                    Enviar mensaje a {drawerProcess.assignee || "Responsable"}
+                  </p>
+                  <div className="flex gap-2">
+                    <input
+                      value={newMessage}
+                      onChange={(e) => setNewMessage(e.target.value)}
+                      placeholder={`Escribe un mensaje para ${drawerProcess.assignee || "el responsable"}...`}
+                      className="flex-1 text-xs border border-amber-200 rounded-lg px-2.5 py-1.5 bg-white"
+                    />
+                    <button
+                      type="submit"
+                      className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-950"
+                      style={{ backgroundColor: tenant.primaryColor }}
+                    >
+                      Enviar
                     </button>
                   </div>
                 </form>
