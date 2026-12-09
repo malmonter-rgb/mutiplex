@@ -5,15 +5,16 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "build:win": "electron-builder --win portable"
+    "build:win": "electron-builder --win portable --x64 --publish never"
   },
   "devDependencies": {
-    "electron": "^35.0.0",
+    "electron": "^34.0.0",
     "electron-builder": "^25.1.8"
   },
   "build": {
     "appId": "com.mutiplexrd.printbee.windows",
     "productName": "Print Bee",
+    "forceCodeSigning": false,
     "win": {
       "target": ["portable"],
       "artifactName": "PrintBee-Windows-Widgets.exe",
