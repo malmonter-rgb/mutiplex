@@ -179,6 +179,16 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
     password: string;
   } | null>(null);
   const [showNewClientModal, setShowNewClientModal] = useState(false);
+  const [editingClient, setEditingClient] = useState<{
+    id: string;
+    originalName: string;
+    name: string;
+    contactName: string;
+    email: string;
+    phone: string;
+    level: string;
+    notes: string;
+  } | null>(null);
   const [newClientName, setNewClientName] = useState("");
   const [newClientContact, setNewClientContact] = useState("");
   const [newClientEmail, setNewClientEmail] = useState("");
@@ -307,6 +317,54 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
     setNewClientPhone("");
     setNewClientNotes("");
     setShowNewClientModal(false);
+  }
+
+  function handleSaveEditClient(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingClient || !editingClient.name.trim()) return;
+    const lvl = tenant.clientLevels.find((l) => l.name === editingClient.level) || tenant.clientLevels[0];
+    const newName = editingClient.name.trim();
+
+    setTenant((prev) => ({
+      ...prev,
+      clients: prev.clients.map((c) =>
+        c.id === editingClient.id
+          ? {
+              ...c,
+              name: newName,
+              contactName: editingClient.contactName.trim() || "Contacto principal",
+              email: editingClient.email.trim(),
+              phone: editingClient.phone.trim(),
+              level: lvl?.name || c.level,
+              levelColor: lvl?.color || c.levelColor,
+              slaHours: lvl?.slaHours || c.slaHours,
+              notes: editingClient.notes.trim(),
+            }
+          : c
+      ),
+      processes: prev.processes.map((p) =>
+        p.clientName === editingClient.originalName
+          ? {
+              ...p,
+              clientName: newName,
+              clientLevel: lvl?.name || p.clientLevel,
+              clientLevelColor: lvl?.color || p.clientLevelColor,
+            }
+          : p
+      ),
+    }));
+    setEditingClient(null);
+  }
+
+  function handleDeleteClient(clientId: string, clientName: string) {
+    if (!window.confirm(`¿Seguro que deseas borrar al cliente "${clientName}"?`)) return;
+    setTenant((prev) => ({
+      ...prev,
+      clients: prev.clients.filter((c) => c.id !== clientId),
+    }));
+    if (selectedClientId === clientId) {
+      setSelectedClientId("");
+    }
   }
 
   function toggleNewUserPerm(perm: string) {
@@ -1212,16 +1270,41 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
                       </div>
                       <p className="text-sm text-slate-500 mt-0.5">Contacto: {activeClient.contactName}</p>
                     </div>
-                    <button
-                      onClick={() => {
-                        setKanbanClientFilter(activeClient.name);
-                        setActiveTab("kanban");
-                      }}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-950"
-                      style={{ backgroundColor: tenant.primaryColor }}
-                    >
-                      Ver en Kanban <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        onClick={() =>
+                          setEditingClient({
+                            id: activeClient.id,
+                            originalName: activeClient.name,
+                            name: activeClient.name,
+                            contactName: activeClient.contactName,
+                            email: activeClient.email,
+                            phone: activeClient.phone,
+                            level: activeClient.level,
+                            notes: activeClient.notes,
+                          })
+                        }
+                        className="px-3 py-2 rounded-xl text-xs font-semibold border border-slate-200 text-slate-700 hover:bg-slate-50"
+                      >
+                        Editar
+                      </button>
+                      <button
+                        onClick={() => handleDeleteClient(activeClient.id, activeClient.name)}
+                        className="px-3 py-2 rounded-xl text-xs font-semibold border border-red-200 text-red-700 bg-red-50 hover:bg-red-100"
+                      >
+                        Borrar
+                      </button>
+                      <button
+                        onClick={() => {
+                          setKanbanClientFilter(activeClient.name);
+                          setActiveTab("kanban");
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-950"
+                        style={{ backgroundColor: tenant.primaryColor }}
+                      >
+                        Ver en Órdenes <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
 
                   <div className="grid sm:grid-cols-2 gap-3 text-xs">
@@ -2065,6 +2148,97 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
               <button
                 type="button"
                 onClick={() => setEditingUser(null)}
+                className="px-4 py-2 text-sm rounded-xl border border-slate-200 text-slate-600"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 text-sm font-semibold rounded-xl text-slate-950"
+                style={{ backgroundColor: tenant.primaryColor }}
+              >
+                Guardar Cambios
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Edit Client Modal */}
+      {editingClient && (
+        <div className="fixed inset-0 bg-slate-950/60 flex items-center justify-center p-4 z-50">
+          <form
+            onSubmit={handleSaveEditClient}
+            className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl"
+          >
+            <h3 className="font-bold text-lg text-slate-900">Editar Cliente</h3>
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Nombre del Cliente / Empresa</label>
+                <input
+                  required
+                  value={editingClient.name}
+                  onChange={(e) => setEditingClient({ ...editingClient, name: e.target.value })}
+                  className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Contacto</label>
+                  <input
+                    value={editingClient.contactName}
+                    onChange={(e) => setEditingClient({ ...editingClient, contactName: e.target.value })}
+                    className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Nivel de Cliente</label>
+                  <select
+                    value={editingClient.level}
+                    onChange={(e) => setEditingClient({ ...editingClient, level: e.target.value })}
+                    className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2 bg-white"
+                  >
+                    {tenant.clientLevels.map((l) => (
+                      <option key={l.name} value={l.name}>
+                        {l.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Teléfono</label>
+                  <input
+                    value={editingClient.phone}
+                    onChange={(e) => setEditingClient({ ...editingClient, phone: e.target.value })}
+                    className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Correo</label>
+                  <input
+                    type="email"
+                    value={editingClient.email}
+                    onChange={(e) => setEditingClient({ ...editingClient, email: e.target.value })}
+                    className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Notas técnicas / Producción</label>
+                <textarea
+                  rows={2}
+                  value={editingClient.notes}
+                  onChange={(e) => setEditingClient({ ...editingClient, notes: e.target.value })}
+                  className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditingClient(null)}
                 className="px-4 py-2 text-sm rounded-xl border border-slate-200 text-slate-600"
               >
                 Cancelar
