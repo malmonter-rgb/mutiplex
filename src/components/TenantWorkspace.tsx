@@ -24,10 +24,12 @@ import {
   UserCheck,
   X,
   CalendarRange,
+  GitBranch,
+  ArrowUpDown,
 } from "lucide-react";
 import type { TenantConfig, TenantProcess } from "@/lib/demo-tenants";
 
-type TabId = "kanban" | "clients" | "capacity" | "messages" | "alerts" | "reports" | "settings";
+type TabId = "kanban" | "workflows" | "clients" | "capacity" | "messages" | "alerts" | "reports" | "settings";
 
 export default function TenantWorkspace({ initialTenant }: { initialTenant: TenantConfig }) {
   const [tenant, setTenant] = useState<TenantConfig>(initialTenant);
@@ -44,6 +46,14 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
   const [kanbanClientFilter, setKanbanClientFilter] = useState<string | null>(null);
   const [kanbanSearch, setKanbanSearch] = useState("");
   const [kanbanPaceFilter, setKanbanPaceFilter] = useState<"ALL" | "GOOD" | "SLOW">("ALL");
+  const [sortBy, setSortBy] = useState<"priority" | "dueDate" | "pace" | "client">("priority");
+  const [newProcTemplateId, setNewProcTemplateId] = useState<string>(initialTenant.templates[0]?.id || "");
+  const [newProcPriority, setNewProcPriority] = useState<"LOW" | "MEDIUM" | "HIGH" | "URGENT">("HIGH");
+  const [newStageName, setNewStageName] = useState("");
+  const [newStageHours, setNewStageHours] = useState("12");
+  const [newTplName, setNewTplName] = useState("");
+  const [newTplDesc, setNewTplDesc] = useState("");
+  const [newTplStageIds, setNewTplStageIds] = useState<string[]>(initialTenant.stages.slice(0, 4).map((s) => s.id));
   const [drawerProcessId, setDrawerProcessId] = useState<string | null>(null);
   const [newUserName, setNewUserName] = useState("");
   const [newUserDept, setNewUserDept] = useState("Producción");
@@ -93,10 +103,23 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
     });
   }, [tenant.processes, tenant.stages]);
 
-  function advanceStage(proc: TenantProcess) {
-    const idx = tenant.stages.findIndex((s) => s.id === proc.stageId);
-    if (idx === -1 || idx >= tenant.stages.length - 1) return;
-    const nextStage = tenant.stages[idx + 1];
+  function getTemplateStages(templateId: string) {
+    const tpl = tenant.templates.find((t) => t.id === templateId) || tenant.templates[0];
+    if (!tpl) return tenant.stages;
+    return tpl.stageIds
+      .map((id) => tenant.stages.find((s) => s.id === id))
+      .filter((s): s is NonNullable<typeof s> => Boolean(s));
+  }
+
+  function advanceStage(proc: TenantProcess, targetStageId?: string) {
+    const tplStages = getTemplateStages(proc.templateId);
+    const idx = tplStages.findIndex((s) => s.id === proc.stageId);
+    const nextStage = targetStageId
+      ? tplStages.find((s) => s.id === targetStageId)
+      : idx >= 0 && idx < tplStages.length - 1
+      ? tplStages[idx + 1]
+      : null;
+    if (!nextStage) return;
 
     setTenant((prev) => ({
       ...prev,
@@ -115,6 +138,46 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
         ...prev.notifications,
       ],
     }));
+  }
+
+  function handleAddStage(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newStageName.trim()) return;
+    const id = `st-${Date.now()}`;
+    setTenant((prev) => ({
+      ...prev,
+      stages: [
+        ...prev.stages,
+        {
+          id,
+          name: newStageName.trim(),
+          color: "#10B981",
+          order: prev.stages.length + 1,
+          maxHours: Math.max(1, parseInt(newStageHours, 10) || 12),
+        },
+      ],
+    }));
+    setNewStageName("");
+  }
+
+  function handleAddTemplate(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newTplName.trim() || newTplStageIds.length === 0) return;
+    const id = `tpl-${Date.now()}`;
+    setTenant((prev) => ({
+      ...prev,
+      templates: [
+        ...prev.templates,
+        {
+          id,
+          name: newTplName.trim(),
+          description: newTplDesc.trim() || "Proceso personalizado",
+          stageIds: newTplStageIds,
+        },
+      ],
+    }));
+    setNewTplName("");
+    setNewTplDesc("");
   }
 
   function toggleActivity(procId: string, actId: string) {
@@ -136,7 +199,9 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
   function handleCreateProcess(e: React.FormEvent) {
     e.preventDefault();
     if (!newProcTitle.trim()) return;
-    const firstStage = tenant.stages[0];
+    const tplId = newProcTemplateId || tenant.templates[0]?.id || "";
+    const tplStages = getTemplateStages(tplId);
+    const firstStage = tplStages[0] || tenant.stages[0];
     const level = tenant.clientLevels[0];
     const codePrefix = tenant.slug.slice(0, 2).toUpperCase();
     const newCode = `${codePrefix}-2025-00${tenant.processes.length + 1}`;
@@ -148,11 +213,12 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
       clientName: newProcClient.trim() || "Cliente General",
       clientLevel: level.name,
       clientLevelColor: level.color,
+      templateId: tplId,
       stageId: firstStage.id,
-      priority: "HIGH",
+      priority: newProcPriority,
       assignee: tenant.team[0]?.name || "Sin asignar",
-      startDate: "05 Dic 2026",
-      dueDate: "08 Dic 2026",
+      startDate: "09 Dic 2026",
+      dueDate: "12 Dic 2026",
       hoursInStage: 0,
       activities: [
         { id: `a-${Date.now()}`, title: "Revisión inicial y validación", assignee: tenant.team[0]?.name || "Equipo", done: false },
@@ -226,6 +292,7 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
 
   const navItems: { id: TabId; label: string; icon: React.ReactNode; badge?: number }[] = [
     { id: "kanban", label: tenant.processPlural, icon: <Kanban className="w-5 h-5" /> },
+    { id: "workflows", label: "Procesos y Etapas", icon: <GitBranch className="w-5 h-5" /> },
     { id: "clients", label: "Clientes", icon: <UserCheck className="w-5 h-5" /> },
     { id: "capacity", label: "Capacidad / Gantt", icon: <CalendarRange className="w-5 h-5" /> },
     { id: "messages", label: "Mensajes", icon: <MessageSquare className="w-5 h-5" /> },
@@ -363,7 +430,20 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
                   className="w-full pl-9 pr-3 py-1.5 text-xs sm:text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-300"
                 />
               </div>
-              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <div className="inline-flex items-center gap-1.5 bg-slate-100 px-2.5 py-1.5 rounded-lg">
+                  <ArrowUpDown className="w-3.5 h-3.5 text-slate-500" />
+                  <select
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value as "priority" | "dueDate" | "pace" | "client")}
+                    className="bg-transparent font-semibold text-slate-700 focus:outline-none"
+                  >
+                    <option value="priority">Ordenar: Prioridad</option>
+                    <option value="dueDate">Ordenar: Fecha entrega</option>
+                    <option value="pace">Ordenar: Ritmo / Atraso</option>
+                    <option value="client">Ordenar: Cliente</option>
+                  </select>
+                </div>
                 <button
                   onClick={() => setKanbanPaceFilter("ALL")}
                   className={`px-3 py-1.5 rounded-lg font-semibold ${
@@ -403,11 +483,13 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
                 </button>
               </div>
             )}
-            <div className="flex gap-4 min-w-max pb-4">
-              {tenant.stages.map((stage) => {
-                const q = kanbanSearch.trim().toLowerCase();
-                const stageProcs = tenant.processes.filter((p) => {
-                  if (p.stageId !== stage.id) return false;
+
+            {/* Vertical List of Orders with Connected Dot Stepper */}
+            {(() => {
+              const priorityRank = { URGENT: 4, HIGH: 3, MEDIUM: 2, LOW: 1 };
+              const q = kanbanSearch.trim().toLowerCase();
+              const visibleProcs = tenant.processes
+                .filter((p) => {
                   if (kanbanClientFilter && p.clientName !== kanbanClientFilter) return false;
                   if (
                     q &&
@@ -417,141 +499,309 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
                   ) {
                     return false;
                   }
-                  const ratio = stage.maxHours ? p.hoursInStage / stage.maxHours : 0;
+                  const st = tenant.stages.find((s) => s.id === p.stageId);
+                  const ratio = st?.maxHours ? p.hoursInStage / st.maxHours : 0;
                   if (kanbanPaceFilter === "GOOD" && ratio >= 0.65) return false;
                   if (kanbanPaceFilter === "SLOW" && ratio < 0.65) return false;
                   return true;
+                })
+                .sort((a, b) => {
+                  if (sortBy === "priority") return priorityRank[b.priority] - priorityRank[a.priority];
+                  if (sortBy === "client") return a.clientName.localeCompare(b.clientName);
+                  if (sortBy === "pace") {
+                    const stA = tenant.stages.find((s) => s.id === a.stageId);
+                    const stB = tenant.stages.find((s) => s.id === b.stageId);
+                    const rA = stA?.maxHours ? a.hoursInStage / stA.maxHours : 0;
+                    const rB = stB?.maxHours ? b.hoursInStage / stB.maxHours : 0;
+                    return rB - rA;
+                  }
+                  return a.dueDate.localeCompare(b.dueDate);
                 });
-                return (
-                  <div
-                    key={stage.id}
-                    className="w-80 bg-slate-100/90 rounded-2xl p-3.5 border border-slate-200/80 flex flex-col gap-3"
-                  >
-                    <div className="flex items-center justify-between px-1">
-                      <div className="flex items-center gap-2">
-                        <span
-                          className="w-2.5 h-2.5 rounded-full"
-                          style={{ backgroundColor: stage.color }}
-                        />
-                        <h3 className="font-semibold text-sm text-slate-800">{stage.name}</h3>
-                      </div>
-                      <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-white text-slate-600 border border-slate-200">
-                        {stageProcs.length}
-                      </span>
-                    </div>
 
-                    <div className="space-y-3">
-                      {stageProcs.map((proc) => {
-                        const ratio = stage.maxHours ? proc.hoursInStage / stage.maxHours : 0;
-                        const isOverdue = ratio > 1;
-                        const pace = isOverdue
-                          ? { label: "Lento / Atrasado", cls: "bg-red-50 text-red-700 border-red-200" }
-                          : ratio >= 0.65
-                          ? { label: "Ritmo lento", cls: "bg-amber-50 text-amber-800 border-amber-200" }
-                          : { label: "A buen ritmo", cls: "bg-emerald-50 text-emerald-700 border-emerald-200" };
-                        return (
-                          <div
-                            key={proc.id}
-                            className={`bg-white rounded-xl p-3.5 shadow-sm border space-y-3 ${
-                              isOverdue ? "border-red-300 ring-1 ring-red-100" : "border-slate-200"
-                            }`}
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-xs font-mono font-semibold text-slate-500">
-                                {proc.code}
-                              </span>
+              return (
+                <div className="space-y-3 max-w-6xl mx-auto">
+                  {visibleProcs.map((proc) => {
+                    const tpl = tenant.templates.find((t) => t.id === proc.templateId);
+                    const tplStages = getTemplateStages(proc.templateId);
+                    const currentIdx = Math.max(0, tplStages.findIndex((s) => s.id === proc.stageId));
+                    const currentStage = tplStages[currentIdx] || tenant.stages[0];
+                    const ratio = currentStage?.maxHours ? proc.hoursInStage / currentStage.maxHours : 0;
+                    const isOverdue = ratio > 1;
+                    const pace = isOverdue
+                      ? { label: "Lento / Atrasado", cls: "bg-red-50 text-red-700 border-red-200" }
+                      : ratio >= 0.65
+                      ? { label: "Ritmo lento", cls: "bg-amber-50 text-amber-800 border-amber-200" }
+                      : { label: "A buen ritmo", cls: "bg-emerald-50 text-emerald-700 border-emerald-200" };
+                    const isLast = currentIdx >= tplStages.length - 1;
+
+                    return (
+                      <div
+                        key={proc.id}
+                        className={`bg-white rounded-2xl p-4 sm:p-5 shadow-sm border space-y-4 ${
+                          isOverdue ? "border-red-300 ring-1 ring-red-100" : "border-slate-200"
+                        }`}
+                      >
+                        {/* Top row: Code, Title, Client, Priority, Dates, Pace */}
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div className="space-y-1 min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-xs font-mono font-bold text-slate-500">{proc.code}</span>
                               <span
                                 className="text-[11px] font-semibold px-2 py-0.5 rounded-full text-white"
                                 style={{ backgroundColor: proc.clientLevelColor }}
                               >
                                 {proc.clientLevel}
                               </span>
-                            </div>
-
-                            <div>
-                              <button
-                                onClick={() => setDrawerProcessId(proc.id)}
-                                className="text-left font-semibold text-sm text-slate-900 leading-snug hover:underline"
+                              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">
+                                {tpl?.name || "Proceso"} ({tplStages.length} etapas)
+                              </span>
+                              <span
+                                className={`text-[10px] font-bold px-2 py-0.5 rounded uppercase ${
+                                  proc.priority === "URGENT"
+                                    ? "bg-red-600 text-white"
+                                    : proc.priority === "HIGH"
+                                    ? "bg-amber-100 text-amber-900"
+                                    : "bg-slate-100 text-slate-600"
+                                }`}
                               >
-                                {proc.title}
-                              </button>
-                              <p className="text-xs text-slate-500 mt-0.5">{proc.clientName}</p>
-                            </div>
-
-                            <div className="flex items-center justify-between gap-2 text-[11px]">
-                              <span className={`px-2 py-0.5 rounded-md border font-semibold ${pace.cls}`}>
+                                {proc.priority}
+                              </span>
+                              <span className={`text-[11px] px-2 py-0.5 rounded-md border font-semibold ${pace.cls}`}>
                                 {pace.label}
                               </span>
-                              <span className="text-slate-500 flex items-center gap-1">
-                                <Clock className="w-3 h-3" /> {proc.startDate} → {proc.dueDate}
-                              </span>
                             </div>
 
-                            {isOverdue && (
-                              <div className="flex items-center gap-1.5 text-xs text-red-700 bg-red-50 px-2.5 py-1.5 rounded-lg">
-                                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                                <span>SLA excedido ({proc.hoursInStage}h / {stage.maxHours}h)</span>
-                              </div>
-                            )}
+                            <button
+                              onClick={() => setDrawerProcessId(proc.id)}
+                              className="text-left font-bold text-base text-slate-900 hover:underline block"
+                            >
+                              {proc.title}
+                            </button>
+                            <p className="text-xs text-slate-500">
+                              Cliente: <strong className="text-slate-700">{proc.clientName}</strong> · Responsable: {proc.assignee}
+                            </p>
+                          </div>
 
-                            {/* Activities checklist */}
-                            {proc.activities.length > 0 && (
-                              <div className="space-y-1.5 pt-1 border-t border-slate-100">
-                                {proc.activities.map((act) => (
-                                  <button
-                                    key={act.id}
-                                    onClick={() => toggleActivity(proc.id, act.id)}
-                                    className="w-full flex items-start gap-2 text-left text-xs text-slate-600 hover:text-slate-900"
-                                  >
-                                    {act.done ? (
-                                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
-                                    ) : (
-                                      <Circle className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
-                                    )}
-                                    <span className={act.done ? "line-through text-slate-400" : ""}>
-                                      {act.title}
-                                    </span>
-                                  </button>
-                                ))}
-                              </div>
-                            )}
-
-                            <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs text-slate-500">
-                              <span className="flex items-center gap-1">
-                                <Clock className="w-3.5 h-3.5" /> {proc.dueDate}
-                              </span>
-                              <div className="flex items-center gap-2.5">
-                                <a
-                                  href={`/t/${tenant.slug}/track/${proc.code}`}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="inline-flex items-center gap-1 text-slate-500 hover:text-slate-900"
-                                  title="Abrir portal de seguimiento para el cliente"
+                          <div className="flex flex-col items-end gap-2 shrink-0">
+                            <span className="text-xs text-slate-500 flex items-center gap-1.5 bg-slate-50 px-2.5 py-1 rounded-lg border border-slate-200">
+                              <Clock className="w-3.5 h-3.5" /> {proc.startDate} → <strong>{proc.dueDate}</strong>
+                            </span>
+                            <div className="flex items-center gap-2">
+                              <a
+                                href={`/t/${tenant.slug}/track/${proc.code}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50"
+                              >
+                                Seguimiento <ExternalLink className="w-3 h-3" />
+                              </a>
+                              {!isLast && (
+                                <button
+                                  onClick={() => advanceStage(proc)}
+                                  className="inline-flex items-center gap-1 text-xs font-semibold px-3 py-1.5 rounded-lg text-slate-950 shadow-sm hover:opacity-95"
+                                  style={{ backgroundColor: tenant.primaryColor }}
                                 >
-                                  <ExternalLink className="w-3.5 h-3.5" />
-                                </a>
-                                {!stage.isFinal && (
-                                  <button
-                                    onClick={() => advanceStage(proc)}
-                                    className="inline-flex items-center gap-1 font-semibold text-slate-800 hover:underline"
-                                  >
-                                    Avanzar <ArrowRight className="w-3.5 h-3.5" />
-                                  </button>
-                                )}
-                              </div>
+                                  Completar etapa <ArrowRight className="w-3.5 h-3.5" />
+                                </button>
+                              )}
                             </div>
                           </div>
-                        );
-                      })}
-                      {stageProcs.length === 0 && (
-                        <div className="text-center py-6 text-xs text-slate-400 border border-dashed border-slate-300 rounded-xl">
-                          Sin procesos en esta etapa
                         </div>
-                      )}
+
+                        {/* Connected Dot Stepper (Soft Gray Pending -> Green Completed) */}
+                        <div className="pt-2 border-t border-slate-100 overflow-x-auto">
+                          <div className="flex items-start min-w-max py-1">
+                            {tplStages.map((st, idx) => {
+                              const isCompleted = idx < currentIdx || (idx === currentIdx && isLast);
+                              const isCurrent = idx === currentIdx && !isLast;
+                              return (
+                                <React.Fragment key={st.id}>
+                                  <button
+                                    onClick={() => advanceStage(proc, st.id)}
+                                    title={`Mover a ${st.name}`}
+                                    className="flex flex-col items-center gap-1.5 group w-24 shrink-0"
+                                  >
+                                    <span
+                                      className={`w-4 h-4 rounded-full flex items-center justify-center transition-all ${
+                                        isCompleted
+                                          ? "bg-emerald-500 ring-4 ring-emerald-100"
+                                          : isCurrent
+                                          ? "bg-emerald-500 ring-4 ring-amber-200 scale-110"
+                                          : "bg-slate-300 group-hover:bg-slate-400"
+                                      }`}
+                                    >
+                                      {isCompleted && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
+                                    </span>
+                                    <span
+                                      className={`text-[11px] text-center leading-tight px-1 ${
+                                        isCompleted
+                                          ? "text-emerald-700 font-semibold"
+                                          : isCurrent
+                                          ? "text-slate-900 font-bold"
+                                          : "text-slate-400 font-medium"
+                                      }`}
+                                    >
+                                      {st.name}
+                                    </span>
+                                  </button>
+                                  {idx < tplStages.length - 1 && (
+                                    <div
+                                      className={`h-0.5 w-8 sm:w-12 mt-2 shrink-0 transition-colors ${
+                                        idx < currentIdx ? "bg-emerald-500" : "bg-slate-200"
+                                      }`}
+                                    />
+                                  )}
+                                </React.Fragment>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  {visibleProcs.length === 0 && (
+                    <div className="bg-white p-8 rounded-2xl border border-dashed border-slate-300 text-center text-sm text-slate-500">
+                      No hay órdenes que coincidan con los filtros actuales.
                     </div>
+                  )}
+                </div>
+              );
+            })()}
+          </div>
+        )}
+
+        {/* TAB: WORKFLOWS (Crear Procesos y Etapas) */}
+        {activeTab === "workflows" && (
+          <div className="p-4 sm:p-6 max-w-6xl w-full mx-auto grid lg:grid-cols-12 gap-5">
+            {/* Left: Create & List Global Stages */}
+            <div className="lg:col-span-5 space-y-4">
+              <form onSubmit={handleAddStage} className="bg-white p-5 rounded-2xl border border-slate-200 space-y-3">
+                <h3 className="font-bold text-sm text-slate-900">1. Crear Nueva Etapa</h3>
+                <div className="grid grid-cols-3 gap-2">
+                  <input
+                    required
+                    value={newStageName}
+                    onChange={(e) => setNewStageName(e.target.value)}
+                    placeholder="Ej. Troquelado"
+                    className="col-span-2 text-xs border border-slate-200 rounded-xl px-3 py-2"
+                  />
+                  <input
+                    type="number"
+                    min={1}
+                    value={newStageHours}
+                    onChange={(e) => setNewStageHours(e.target.value)}
+                    placeholder="Horas SLA"
+                    className="text-xs border border-slate-200 rounded-xl px-3 py-2"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-950"
+                  style={{ backgroundColor: tenant.primaryColor }}
+                >
+                  + Agregar Etapa
+                </button>
+              </form>
+
+              <div className="bg-white p-5 rounded-2xl border border-slate-200 space-y-2.5">
+                <h3 className="font-bold text-sm text-slate-900">Etapas Disponibles ({tenant.stages.length})</h3>
+                <div className="flex flex-wrap gap-2">
+                  {tenant.stages.map((s) => (
+                    <span
+                      key={s.id}
+                      className="text-xs px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 font-medium border border-slate-200"
+                    >
+                      {s.name} <span className="text-slate-400">({s.maxHours}h)</span>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Right: Create & List Process Templates */}
+            <div className="lg:col-span-7 space-y-4">
+              <form onSubmit={handleAddTemplate} className="bg-white p-5 rounded-2xl border border-slate-200 space-y-3">
+                <h3 className="font-bold text-sm text-slate-900">2. Crear Proceso y Asignarle Etapas</h3>
+                <div className="grid sm:grid-cols-2 gap-2.5">
+                  <input
+                    required
+                    value={newTplName}
+                    onChange={(e) => setNewTplName(e.target.value)}
+                    placeholder="Ej. Etiqueta Nivel 3"
+                    className="text-xs border border-slate-200 rounded-xl px-3 py-2"
+                  />
+                  <input
+                    value={newTplDesc}
+                    onChange={(e) => setNewTplDesc(e.target.value)}
+                    placeholder="Descripción corta"
+                    className="text-xs border border-slate-200 rounded-xl px-3 py-2"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <p className="text-xs font-semibold text-slate-600">Selecciona las etapas de este proceso:</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {tenant.stages.map((s) => {
+                      const active = newTplStageIds.includes(s.id);
+                      return (
+                        <button
+                          type="button"
+                          key={s.id}
+                          onClick={() =>
+                            setNewTplStageIds((prev) =>
+                              prev.includes(s.id) ? prev.filter((id) => id !== s.id) : [...prev, s.id]
+                            )
+                          }
+                          className={`text-xs px-2.5 py-1 rounded-lg border font-medium ${
+                            active
+                              ? "bg-emerald-600 text-white border-emerald-600"
+                              : "bg-slate-50 text-slate-600 border-slate-200"
+                          }`}
+                        >
+                          {active ? "✓ " : "+ "}
+                          {s.name}
+                        </button>
+                      );
+                    })}
                   </div>
-                );
-              })}
+                </div>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-950"
+                  style={{ backgroundColor: tenant.primaryColor }}
+                >
+                  + Guardar Proceso
+                </button>
+              </form>
+
+              <div className="space-y-3">
+                {tenant.templates.map((tpl) => {
+                  const stages = getTemplateStages(tpl.id);
+                  return (
+                    <div key={tpl.id} className="bg-white p-4 rounded-2xl border border-slate-200 space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <h4 className="font-bold text-sm text-slate-900">{tpl.name}</h4>
+                          <p className="text-xs text-slate-500">{tpl.description}</p>
+                        </div>
+                        <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">
+                          {stages.length} etapas
+                        </span>
+                      </div>
+                      <div className="flex items-center flex-wrap gap-1.5 pt-1">
+                        {stages.map((st, idx) => (
+                          <React.Fragment key={st.id}>
+                            <span className="text-[11px] px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 font-medium">
+                              {st.name}
+                            </span>
+                            {idx < stages.length - 1 && <span className="text-slate-300 text-xs">→</span>}
+                          </React.Fragment>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </div>
         )}
@@ -1276,12 +1526,41 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Cliente</label>
-                <input
-                  value={newProcClient}
-                  onChange={(e) => setNewProcClient(e.target.value)}
-                  className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2"
-                />
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Tipo de Proceso (Etapas)</label>
+                <select
+                  value={newProcTemplateId}
+                  onChange={(e) => setNewProcTemplateId(e.target.value)}
+                  className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2 bg-white"
+                >
+                  {tenant.templates.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name} ({t.stageIds.length} etapas)
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Cliente</label>
+                  <input
+                    value={newProcClient}
+                    onChange={(e) => setNewProcClient(e.target.value)}
+                    className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Prioridad</label>
+                  <select
+                    value={newProcPriority}
+                    onChange={(e) => setNewProcPriority(e.target.value as "LOW" | "MEDIUM" | "HIGH" | "URGENT")}
+                    className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2 bg-white"
+                  >
+                    <option value="URGENT">URGENTE</option>
+                    <option value="HIGH">ALTA</option>
+                    <option value="MEDIUM">MEDIA</option>
+                    <option value="LOW">BAJA</option>
+                  </select>
+                </div>
               </div>
             </div>
             <div className="flex justify-end gap-2 pt-2">

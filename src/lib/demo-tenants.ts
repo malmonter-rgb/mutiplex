@@ -7,6 +7,13 @@ export interface TenantStage {
   isFinal?: boolean;
 }
 
+export interface TenantProcessTemplate {
+  id: string;
+  name: string;
+  description: string;
+  stageIds: string[];
+}
+
 export interface TenantActivity {
   id: string;
   title: string;
@@ -21,6 +28,7 @@ export interface TenantProcess {
   clientName: string;
   clientLevel: string;
   clientLevelColor: string;
+  templateId: string;
   stageId: string;
   priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
   assignee: string;
@@ -72,6 +80,7 @@ export interface TenantConfig {
   clients: TenantClient[];
   team: { name: string; role: string; department: string }[];
   stages: TenantStage[];
+  templates: TenantProcessTemplate[];
   processes: TenantProcess[];
   messages: TenantMessage[];
   notifications: TenantNotification[];
@@ -139,8 +148,28 @@ export const DEMO_TENANTS: Record<string, TenantConfig> = {
       { id: "pb-3", name: "Aprobación Cliente", color: "#F59E0B", order: 3, maxHours: 24 },
       { id: "pb-4", name: "Pre-prensa", color: "#06B6D4", order: 4, maxHours: 6 },
       { id: "pb-5", name: "Impresión", color: "#3B82F6", order: 5, maxHours: 16 },
-      { id: "pb-6", name: "Acabados/Corte", color: "#EC4899", order: 6, maxHours: 12 },
+      { id: "pb-6", name: "Acabado", color: "#EC4899", order: 6, maxHours: 12 },
       { id: "pb-7", name: "Entrega/Instalación", color: "#10B981", order: 7, maxHours: 8, isFinal: true },
+    ],
+    templates: [
+      {
+        id: "tpl-etiqueta-n2",
+        name: "Etiqueta Nivel 2",
+        description: "Flujo completo desde cotización y diseño hasta acabado.",
+        stageIds: ["pb-1", "pb-2", "pb-3", "pb-4", "pb-5", "pb-6"],
+      },
+      {
+        id: "tpl-etiqueta-n1",
+        name: "Etiqueta Nivel 1",
+        description: "Cliente ya trae arte: inicia directo en aprobación.",
+        stageIds: ["pb-3", "pb-4", "pb-5", "pb-6"],
+      },
+      {
+        id: "tpl-rotulacion",
+        name: "Rotulación Gran Formato",
+        description: "Diseño, aprobación, impresión e instalación en sitio.",
+        stageIds: ["pb-2", "pb-3", "pb-5", "pb-6", "pb-7"],
+      },
     ],
     processes: [
       {
@@ -150,6 +179,7 @@ export const DEMO_TENANTS: Record<string, TenantConfig> = {
         clientName: "Café Sierra Alta",
         clientLevel: "VIP Corporativo",
         clientLevelColor: "#F59E0B",
+        templateId: "tpl-etiqueta-n2",
         stageId: "pb-5",
         priority: "URGENT",
         assignee: "Valeria Cruz",
@@ -168,6 +198,7 @@ export const DEMO_TENANTS: Record<string, TenantConfig> = {
         clientName: "Laboratorios Botánica Viva",
         clientLevel: "Corporativo",
         clientLevelColor: "#3B82F6",
+        templateId: "tpl-etiqueta-n1",
         stageId: "pb-3",
         priority: "HIGH",
         assignee: "Diego Torres",
@@ -185,6 +216,7 @@ export const DEMO_TENANTS: Record<string, TenantConfig> = {
         clientName: "Grupo Bistró Urbano",
         clientLevel: "Recurrente",
         clientLevelColor: "#10B981",
+        templateId: "tpl-rotulacion",
         stageId: "pb-2",
         priority: "MEDIUM",
         assignee: "Diego Torres",
@@ -202,6 +234,7 @@ export const DEMO_TENANTS: Record<string, TenantConfig> = {
         clientName: "Café Sierra Alta",
         clientLevel: "VIP Corporativo",
         clientLevelColor: "#F59E0B",
+        templateId: "tpl-etiqueta-n1",
         stageId: "pb-6",
         priority: "HIGH",
         assignee: "Valeria Cruz",
@@ -292,6 +325,14 @@ export const DEMO_TENANTS: Record<string, TenantConfig> = {
       { id: "ac-3", name: "En Tránsito", color: "#F59E0B", order: 3, maxHours: 48 },
       { id: "ac-4", name: "Entregado", color: "#10B981", order: 4, maxHours: 4, isFinal: true },
     ],
+    templates: [
+      {
+        id: "tpl-acme-std",
+        name: "Despacho Estándar",
+        description: "Flujo completo de logística.",
+        stageIds: ["ac-1", "ac-2", "ac-3", "ac-4"],
+      },
+    ],
     processes: [
       {
         id: "ap1",
@@ -300,6 +341,7 @@ export const DEMO_TENANTS: Record<string, TenantConfig> = {
         clientName: "Northstar Retail Corp",
         clientLevel: "Enterprise",
         clientLevelColor: "#2563EB",
+        templateId: "tpl-acme-std",
         stageId: "ac-3",
         priority: "HIGH",
         assignee: "Alex Rivera",
