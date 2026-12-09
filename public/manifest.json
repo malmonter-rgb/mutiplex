@@ -1,16 +1,43 @@
 {
-  "name": "OpsFlow — Control de Procesos Multiempresa",
-  "short_name": "OpsFlow",
-  "description": "Plataforma multiempresa de control de procesos, Kanban, mensajería interna, alertas y reportes.",
+  "id": "/",
+  "name": "Print Bee — Control de Procesos",
+  "short_name": "Print Bee",
+  "description": "Sistema de control de órdenes, clientes, capacidad Gantt, máquinas, alertas y reportes.",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#0f172a",
-  "theme_color": "#2563eb",
+  "orientation": "any",
+  "background_color": "#1F2937",
+  "theme_color": "#F59E0B",
   "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
     {
       "src": "/icon.svg",
       "sizes": "any",
       "type": "image/svg+xml"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Órdenes de Producción",
+      "short_name": "Órdenes",
+      "url": "/"
+    },
+    {
+      "name": "Widget Compacto",
+      "short_name": "Widget",
+      "url": "/widget"
     }
   ]
 }
