@@ -66,6 +66,12 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [stateLoaded, setStateLoaded] = useState(false);
   const [syncStatus, setSyncStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [teamPermissions, setTeamPermissions] = useState<Record<string, string[]>>({
+    "Carlos Mendoza": ["Control Total", "Crear procesos", "Mover etapas", "Ver reportes", "Ver Gantt"],
+    "Sofía Ramírez": ["Gerencia", "Crear procesos", "Mover etapas", "Ver reportes", "Ver Gantt"],
+    "Diego Torres": ["Mover etapas", "Chat interno"],
+    "Valeria Cruz": ["Mover etapas", "Chat interno"],
+  });
 
   // Load live state from Neon PostgreSQL so PC & Mobile stay 100% synced
   useEffect(() => {
@@ -179,12 +185,6 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
   const [newClientPhone, setNewClientPhone] = useState("");
   const [newClientLevel, setNewClientLevel] = useState(initialTenant.clientLevels[0]?.name || "");
   const [newClientNotes, setNewClientNotes] = useState("");
-  const [teamPermissions, setTeamPermissions] = useState<Record<string, string[]>>({
-    "Carlos Mendoza": ["Control Total", "Crear procesos", "Mover etapas", "Ver reportes", "Ver Gantt"],
-    "Sofía Ramírez": ["Gerencia", "Crear procesos", "Mover etapas", "Ver reportes", "Ver Gantt"],
-    "Diego Torres": ["Mover etapas", "Chat interno"],
-    "Valeria Cruz": ["Mover etapas", "Chat interno"],
-  });
 
   const ALL_PERMS = ["Crear procesos", "Mover etapas", "Gestionar clientes", "Ver reportes", "Ver Gantt", "Configurar empresa"];
 
