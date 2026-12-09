@@ -42,6 +42,7 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
   const [newProcQty, setNewProcQty] = useState("1,000");
   const [newProcClient, setNewProcClient] = useState(initialTenant.clients[0]?.name || "Nuevo Cliente");
   const [newProcAssignee, setNewProcAssignee] = useState(initialTenant.team[0]?.name || "");
+  const [newProcMachine, setNewProcMachine] = useState("Impresora Digital Etiquetas #1");
   const [showNewModal, setShowNewModal] = useState(false);
   const [editingOrder, setEditingOrder] = useState<{
     id: string;
@@ -50,6 +51,7 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
     templateId: string;
     priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
     assignee: string;
+    machineName: string;
     startDate: string;
     dueDate: string;
   } | null>(null);
@@ -627,6 +629,7 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
       stageId: firstStage.id,
       priority: newProcPriority,
       assignee: assigneeName,
+      machineName: newProcMachine || undefined,
       startDate: formatDate(newProcStartDate),
       dueDate: formatDate(newProcDueDate),
       hoursInStage: 0,
@@ -684,6 +687,7 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
           stageId: keepStage,
           priority: editingOrder.priority,
           assignee: editingOrder.assignee,
+          machineName: editingOrder.machineName || undefined,
           startDate: editingOrder.startDate,
           dueDate: editingOrder.dueDate,
         };
@@ -1202,6 +1206,7 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
                                       templateId: proc.templateId,
                                       priority: proc.priority,
                                       assignee: proc.assignee,
+                                      machineName: proc.machineName || machines[0]?.name || "",
                                       startDate: proc.startDate,
                                       dueDate: proc.dueDate,
                                     });
@@ -2023,6 +2028,80 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
                       </div>
                     );
                   })}
+                </div>
+
+                {/* Diagrama Gantt de Máquinas y Equipos (15 días sincronizado con el mismo deslizador) */}
+                <div className="pt-3 border-t border-slate-100 overflow-x-auto">
+                  <div className="min-w-[1050px] border border-slate-200 rounded-xl overflow-hidden">
+                    <div className="grid grid-cols-[210px_1fr] bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600">
+                      <div className="p-2.5 border-r border-slate-200">Máquina / Equipo</div>
+                      <div className="grid" style={{ gridTemplateColumns: `repeat(${WINDOW_DAYS}, minmax(0, 1fr))` }}>
+                        {calendarDays.map((d, i) => (
+                          <div
+                            key={i}
+                            className={`py-2 px-1 text-center border-r last:border-r-0 border-slate-200 ${
+                              d.isToday ? "bg-amber-100 text-amber-950 font-bold" : ""
+                            }`}
+                          >
+                            <div className="text-[10px] opacity-75">{d.isToday ? "HOY" : d.weekday}</div>
+                            <div>
+                              {d.dayNum} {d.monthShort}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    {machines.map((m) => {
+                      const machineProcs = tenant.processes.filter(
+                        (p) => p.machineName === m.name || (!p.machineName && m.currentOrder === p.code)
+                      );
+                      return (
+                        <div key={m.id} className="grid grid-cols-[210px_1fr] border-b last:border-b-0 border-slate-100">
+                          <div className="p-3 border-r border-slate-200 space-y-1">
+                            <p className="font-semibold text-xs text-slate-900 truncate">{m.name}</p>
+                            <p className="text-[11px] text-slate-500">{m.type}</p>
+                          </div>
+                          <div className="p-2 space-y-1.5 bg-white">
+                            {machineProcs.length > 0 ? (
+                              machineProcs.map((proc) => {
+                                const stage = tenant.stages.find((s) => s.id === proc.stageId);
+                                const bar = getCalendarBar(proc.startDate, proc.dueDate);
+                                if (!bar) return null;
+                                return (
+                                  <div
+                                    key={proc.id}
+                                    className="grid gap-0.5 items-center"
+                                    style={{ gridTemplateColumns: `repeat(${WINDOW_DAYS}, minmax(0, 1fr))` }}
+                                  >
+                                    <div
+                                      style={{
+                                        gridColumn: `${bar.colStart} / span ${bar.colSpan}`,
+                                        backgroundColor: stage?.color || tenant.primaryColor,
+                                      }}
+                                      className="rounded-lg px-2 py-1.5 text-white text-[11px] shadow-sm flex items-center justify-between gap-1.5 overflow-hidden"
+                                      title={`${proc.code} — ${proc.title} (${proc.startDate} → ${proc.dueDate})`}
+                                    >
+                                      <span className="font-semibold truncate">
+                                        {proc.code} · {proc.clientName}
+                                      </span>
+                                      <span className="text-[10px] bg-black/20 px-1.5 py-0.5 rounded shrink-0">
+                                        {stage?.name}
+                                      </span>
+                                    </div>
+                                  </div>
+                                );
+                              })
+                            ) : (
+                              <div className="h-full min-h-[38px] flex items-center justify-center rounded-lg border border-dashed border-emerald-300 bg-emerald-50/40 text-[11px] font-medium text-emerald-700">
+                                Equipo libre en este período
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
             </div>
@@ -2944,19 +3023,36 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
                   </select>
                 </div>
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Responsable de la Orden</label>
-                <select
-                  value={editingOrder.assignee}
-                  onChange={(e) => setEditingOrder({ ...editingOrder, assignee: e.target.value })}
-                  className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2 bg-white"
-                >
-                  {tenant.team.map((m) => (
-                    <option key={m.name} value={m.name}>
-                      {m.name} ({m.department})
-                    </option>
-                  ))}
-                </select>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Responsable</label>
+                  <select
+                    value={editingOrder.assignee}
+                    onChange={(e) => setEditingOrder({ ...editingOrder, assignee: e.target.value })}
+                    className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2 bg-white"
+                  >
+                    {tenant.team.map((m) => (
+                      <option key={m.name} value={m.name}>
+                        {m.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Máquina / Equipo</label>
+                  <select
+                    value={editingOrder.machineName}
+                    onChange={(e) => setEditingOrder({ ...editingOrder, machineName: e.target.value })}
+                    className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2 bg-white"
+                  >
+                    <option value="">Sin máquina asignada</option>
+                    {machines.map((m) => (
+                      <option key={m.id} value={m.name}>
+                        {m.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
@@ -3066,19 +3162,36 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
                   </select>
                 </div>
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Responsable de la Orden</label>
-                <select
-                  value={newProcAssignee}
-                  onChange={(e) => setNewProcAssignee(e.target.value)}
-                  className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2 bg-white"
-                >
-                  {tenant.team.map((m) => (
-                    <option key={m.name} value={m.name}>
-                      {m.name} ({m.department})
-                    </option>
-                  ))}
-                </select>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Responsable</label>
+                  <select
+                    value={newProcAssignee}
+                    onChange={(e) => setNewProcAssignee(e.target.value)}
+                    className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2 bg-white"
+                  >
+                    {tenant.team.map((m) => (
+                      <option key={m.name} value={m.name}>
+                        {m.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Máquina / Equipo</label>
+                  <select
+                    value={newProcMachine}
+                    onChange={(e) => setNewProcMachine(e.target.value)}
+                    className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2 bg-white"
+                  >
+                    <option value="">Sin máquina asignada</option>
+                    {machines.map((m) => (
+                      <option key={m.id} value={m.name}>
+                        {m.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
               <div className="grid grid-cols-2 gap-2.5">
                 <div>

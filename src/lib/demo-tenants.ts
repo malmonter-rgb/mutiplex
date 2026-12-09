@@ -32,6 +32,7 @@ export interface TenantProcess {
   stageId: string;
   priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
   assignee: string;
+  machineName?: string;
   startDate: string;
   dueDate: string;
   hoursInStage: number;
