@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <title>Print Bee — Órdenes</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: "Segoe UI", sans-serif; }
+    body { background: transparent; overflow: hidden; user-select: none; }
+    .card {
+      background: rgba(31, 41, 55, 0.96);
+      border: 1px solid #374151;
+      border-radius: 18px;
+      padding: 14px;
+      color: #fff;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      -webkit-app-region: drag;
+    }
+    .header { display: flex; justify-content: space-between; align-items: center; }
+    .brand { color: #F59E0B; font-size: 13px; font-weight: 700; }
+    .close { -webkit-app-region: no-drag; background: none; border: none; color: #9CA3AF; cursor: pointer; font-size: 14px; }
+    .list { display: flex; flex-direction: column; gap: 6px; overflow: hidden; }
+    .item { background: rgba(17, 24, 39, 0.75); border: 1px solid #374151; border-radius: 10px; padding: 7px 10px; }
+    .row { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 600; }
+    .title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .pct { color: #34D399; flex-shrink: 0; }
+    .meta { font-size: 10px; color: #9CA3AF; margin-top: 2px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="header">
+      <span class="brand">Print Bee — Órdenes en Curso</span>
+      <button class="close" onclick="window.close()">✕</button>
+    </div>
+    <div class="list" id="list"><div class="meta">Cargando órdenes...</div></div>
+  </div>
+  <script>
+    async function load() {
+      try {
+        const res = await fetch("https://printbee.mutiplexrd.com/api/t/print-bee/widget-data", { cache: "no-store" });
+        const d = await res.json();
+        const el = document.getElementById("list");
+        el.innerHTML = (d.orders || []).slice(0, 3).map(o =>
+          `<div class="item">
+            <div class="row"><span class="title">${o.title}</span><span class="pct">${o.pct}%</span></div>
+            <div class="meta">${o.clientName} · ${o.stageName} · ${o.dueDate}</div>
+          </div>`
+        ).join("") || '<div class="meta">Sin órdenes activas</div>';
+      } catch {}
+    }
+    load();
+    setInterval(load, 15000);
+  </script>
+</body>
+</html>

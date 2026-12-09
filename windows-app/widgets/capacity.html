@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <title>Print Bee — Capacidad</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: "Segoe UI", sans-serif; }
+    body { background: transparent; overflow: hidden; user-select: none; }
+    .card {
+      background: rgba(31, 41, 55, 0.96);
+      border: 1px solid #374151;
+      border-radius: 18px;
+      padding: 14px 16px;
+      color: #fff;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      -webkit-app-region: drag;
+    }
+    .header { display: flex; justify-content: space-between; align-items: center; }
+    .brand { color: #F59E0B; font-size: 12px; font-weight: 700; }
+    .close { -webkit-app-region: no-drag; background: none; border: none; color: #9CA3AF; cursor: pointer; font-size: 14px; }
+    .status { font-size: 16px; font-weight: 800; color: #34D399; }
+    .machines { font-size: 12px; color: #D1D5DB; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="header">
+      <span class="brand">Print Bee — Disponibilidad</span>
+      <button class="close" onclick="window.close()">✕</button>
+    </div>
+    <div class="status" id="cap">Equipo: Cargando...</div>
+    <div class="machines" id="mac">Máquinas libres: --/--</div>
+  </div>
+  <script>
+    async function load() {
+      try {
+        const res = await fetch("https://printbee.mutiplexrd.com/api/t/print-bee/widget-data", { cache: "no-store" });
+        const d = await res.json();
+        const cap = document.getElementById("cap");
+        cap.textContent = `Equipo: ${d.capacityLabel} (${d.capacityPct}%)`;
+        cap.style.color = d.capacityPct < 70 ? "#34D399" : d.capacityPct < 90 ? "#FBBF24" : "#F87171";
+        document.getElementById("mac").textContent = `Máquinas libres: ${d.machinesAvailable}/${d.machinesTotal}`;
+      } catch {}
+    }
+    load();
+    setInterval(load, 15000);
+  </script>
+</body>
+</html>

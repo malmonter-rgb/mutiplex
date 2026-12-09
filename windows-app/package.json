@@ -1,0 +1,22 @@
+{
+  "name": "printbee-windows",
+  "version": "1.0.0",
+  "description": "Print Bee — App de Escritorio Windows con 3 Widgets Flotantes",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build:win": "electron-builder --win portable"
+  },
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.mutiplexrd.printbee.windows",
+    "productName": "Print Bee",
+    "win": {
+      "target": ["portable"],
+      "artifactName": "PrintBee-Windows-Widgets.exe"
+    }
+  }
+}
