@@ -695,6 +695,11 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
   function handleUploadDocument(processId: string, e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (file.size > 2.5 * 1024 * 1024) {
+      alert("El archivo supera el límite de 2.5 MB para sincronización en la nube. Por favor comprímelo o sube un archivo más ligero.");
+      e.target.value = "";
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       const today = new Date().toLocaleDateString("es-MX", { day: "2-digit", month: "short", year: "numeric" });
@@ -2745,8 +2750,19 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
 
               {/* Documentación del Proceso (Disponible en Print Bee y Multiplex) */}
               <div className="space-y-2.5 pt-1">
-                <div className="flex items-center justify-between">
-                  <p className="text-xs font-bold text-slate-600">Documentación Adjunta</p>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <p className="text-xs font-bold text-slate-600">Documentación Adjunta</p>
+                    {syncStatus === "saving" && (
+                      <span className="text-[10px] text-amber-600 font-semibold">Guardando...</span>
+                    )}
+                    {syncStatus === "saved" && (
+                      <span className="text-[10px] text-emerald-600 font-semibold">✓ Sincronizado</span>
+                    )}
+                    {syncStatus === "error" && (
+                      <span className="text-[10px] text-red-600 font-semibold">Error al guardar</span>
+                    )}
+                  </div>
                   <label className="cursor-pointer text-xs font-semibold px-2.5 py-1 rounded-lg bg-slate-900 text-white hover:bg-slate-800">
                     + Subir documento
                     <input
