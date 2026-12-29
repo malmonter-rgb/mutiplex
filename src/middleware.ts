@@ -5,6 +5,10 @@ const SUBDOMAIN_TO_TENANT: Record<string, string> = {
   printbee: "print-bee",
   "print-bee": "print-bee",
   acme: "acme-logistics",
+  logistic: "multiplex",
+  logistics: "multiplex",
+  aduanas: "multiplex",
+  multiplex: "multiplex",
 };
 
 export function middleware(req: NextRequest) {

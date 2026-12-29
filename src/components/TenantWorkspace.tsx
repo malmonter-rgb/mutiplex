@@ -36,10 +36,18 @@ type TabId = "kanban" | "workflows" | "clients" | "capacity" | "messages" | "ale
 
 export default function TenantWorkspace({ initialTenant }: { initialTenant: TenantConfig }) {
   const [tenant, setTenant] = useState<TenantConfig>(initialTenant);
+  const isLogistics =
+    tenant.slug === "multiplex" ||
+    tenant.slug.includes("logistics") ||
+    tenant.slug.includes("aduanas");
   const [activeTab, setActiveTab] = useState<TabId>("kanban");
   const [newMessage, setNewMessage] = useState("");
   const [selectedProcessCode, setSelectedProcessCode] = useState<string>("");
   const [newProcQty, setNewProcQty] = useState("1,000");
+  const [newProcTitle, setNewProcTitle] = useState("");
+  const [newProcOriginPort, setNewProcOriginPort] = useState("");
+  const [newProcDestPort, setNewProcDestPort] = useState("");
+  const [newProcIncoterm, setNewProcIncoterm] = useState("FOB");
   const [newProcClient, setNewProcClient] = useState(initialTenant.clients[0]?.name || "Nuevo Cliente");
   const [newProcAssignee, setNewProcAssignee] = useState(initialTenant.team[0]?.name || "");
   const [newProcMachine, setNewProcMachine] = useState("Impresora Digital Etiquetas #1");
@@ -47,6 +55,10 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
   const [editingOrder, setEditingOrder] = useState<{
     id: string;
     quantity: string;
+    title?: string;
+    originPort?: string;
+    destinationPort?: string;
+    incoterm?: string;
     clientName: string;
     templateId: string;
     priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
@@ -624,7 +636,9 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
     };
 
     const productName = tpl?.name || "Proceso";
-    const formattedTitle = newProcQty.trim()
+    const formattedTitle = isLogistics
+      ? newProcTitle.trim() || productName
+      : newProcQty.trim()
       ? `${newProcQty.trim()} — ${productName}`
       : productName;
     const assigneeName = newProcAssignee || tenant.team[0]?.name || "Sin asignar";
@@ -640,7 +654,11 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
       stageId: firstStage.id,
       priority: newProcPriority,
       assignee: assigneeName,
-      machineName: newProcMachine || undefined,
+      machineName: isLogistics ? undefined : newProcMachine || undefined,
+      originPort: isLogistics ? newProcOriginPort.trim() || undefined : undefined,
+      destinationPort: isLogistics ? newProcDestPort.trim() || undefined : undefined,
+      incoterm: isLogistics ? newProcIncoterm || undefined : undefined,
+      documents: [],
       startDate: formatDate(newProcStartDate),
       dueDate: formatDate(newProcDueDate),
       hoursInStage: 0,
@@ -668,7 +686,71 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
       ],
     }));
     setNewProcQty("1,000");
+    setNewProcTitle("");
+    setNewProcOriginPort("");
+    setNewProcDestPort("");
     setShowNewModal(false);
+  }
+
+  function handleUploadDocument(processId: string, e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const today = new Date().toLocaleDateString("es-MX", { day: "2-digit", month: "short", year: "numeric" });
+      setTenant((prev) => ({
+        ...prev,
+        processes: prev.processes.map((p) =>
+          p.id === processId
+            ? {
+                ...p,
+                documents: [
+                  ...(p.documents || []),
+                  {
+                    id: `doc-${Date.now()}`,
+                    name: file.name,
+                    visibleToClient: true,
+                    uploadedAt: today,
+                    dataUrl: typeof reader.result === "string" ? reader.result : undefined,
+                  },
+                ],
+              }
+            : p
+        ),
+      }));
+    };
+    reader.readAsDataURL(file);
+    e.target.value = "";
+  }
+
+  function toggleDocumentVisibility(processId: string, docId: string) {
+    setTenant((prev) => ({
+      ...prev,
+      processes: prev.processes.map((p) =>
+        p.id === processId
+          ? {
+              ...p,
+              documents: (p.documents || []).map((d) =>
+                d.id === docId ? { ...d, visibleToClient: !d.visibleToClient } : d
+              ),
+            }
+          : p
+      ),
+    }));
+  }
+
+  function deleteDocument(processId: string, docId: string) {
+    setTenant((prev) => ({
+      ...prev,
+      processes: prev.processes.map((p) =>
+        p.id === processId
+          ? {
+              ...p,
+              documents: (p.documents || []).filter((d) => d.id !== docId),
+            }
+          : p
+      ),
+    }));
   }
 
   function handleSaveEditOrder(e: React.FormEvent) {
@@ -678,7 +760,9 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
     const lvl = tenant.clientLevels.find((l) => l.name === selectedClient?.level);
     const tpl = tenant.templates.find((t) => t.id === editingOrder.templateId) || tenant.templates[0];
     const productName = tpl?.name || "Proceso";
-    const fullTitle = editingOrder.quantity.trim()
+    const fullTitle = isLogistics
+      ? editingOrder.title?.trim() || productName
+      : editingOrder.quantity.trim()
       ? `${editingOrder.quantity.trim()} — ${productName}`
       : productName;
 
@@ -698,7 +782,10 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
           stageId: keepStage,
           priority: editingOrder.priority,
           assignee: editingOrder.assignee,
-          machineName: editingOrder.machineName || undefined,
+          machineName: isLogistics ? undefined : editingOrder.machineName || undefined,
+          originPort: isLogistics ? editingOrder.originPort?.trim() || undefined : p.originPort,
+          destinationPort: isLogistics ? editingOrder.destinationPort?.trim() || undefined : p.destinationPort,
+          incoterm: isLogistics ? editingOrder.incoterm || undefined : p.incoterm,
           startDate: editingOrder.startDate,
           dueDate: editingOrder.dueDate,
         };
@@ -842,7 +929,9 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
     { id: "kanban", label: tenant.processPlural, icon: <Kanban className="w-5 h-5" /> },
     { id: "workflows", label: "Procesos y Etapas", icon: <GitBranch className="w-5 h-5" /> },
     { id: "clients", label: "Clientes", icon: <UserCheck className="w-5 h-5" /> },
-    { id: "capacity", label: "Capacidad / Gantt", icon: <CalendarRange className="w-5 h-5" /> },
+    ...(!isLogistics
+      ? [{ id: "capacity" as TabId, label: "Capacidad / Gantt", icon: <CalendarRange className="w-5 h-5" /> }]
+      : []),
     { id: "messages", label: "Mensajes", icon: <MessageSquare className="w-5 h-5" /> },
     { id: "alerts", label: "Alertas", icon: <Bell className="w-5 h-5" />, badge: unreadAlerts },
     { id: "reports", label: "Reportes", icon: <BarChart3 className="w-5 h-5" /> },
@@ -1209,9 +1298,21 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
                         {isExpanded && (
                           <div className="pt-3 border-t border-slate-100 space-y-3">
                             <div className="flex flex-wrap items-center justify-between gap-2">
-                              <span className="text-xs text-slate-500 flex items-center gap-1.5 bg-slate-50 px-2.5 py-1 rounded-lg border border-slate-200">
-                                <Clock className="w-3.5 h-3.5" /> {proc.startDate} → <strong>{proc.dueDate}</strong>
-                              </span>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-xs text-slate-500 flex items-center gap-1.5 bg-slate-50 px-2.5 py-1 rounded-lg border border-slate-200">
+                                  <Clock className="w-3.5 h-3.5" /> {proc.startDate} → <strong>{proc.dueDate}</strong>
+                                </span>
+                                {(proc.originPort || proc.destinationPort) && (
+                                  <span className="text-xs text-sky-700 font-medium bg-sky-50 px-2.5 py-1 rounded-lg border border-sky-200">
+                                    🚢 {proc.originPort || "Origen"} → {proc.destinationPort || "Destino"}
+                                  </span>
+                                )}
+                                {proc.incoterm && (
+                                  <span className="text-xs font-bold text-slate-700 bg-slate-100 px-2 py-1 rounded-lg border border-slate-200">
+                                    {proc.incoterm}
+                                  </span>
+                                )}
+                              </div>
                               <div className="flex flex-wrap items-center gap-2">
                                 <button
                                   onClick={() => {
@@ -1219,6 +1320,10 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
                                     setEditingOrder({
                                       id: proc.id,
                                       quantity: parts.length > 1 ? parts[0] : "",
+                                      title: proc.title,
+                                      originPort: proc.originPort || "",
+                                      destinationPort: proc.destinationPort || "",
+                                      incoterm: proc.incoterm || "FOB",
                                       clientName: proc.clientName,
                                       templateId: proc.templateId,
                                       priority: proc.priority,
@@ -1242,7 +1347,7 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
                                   onClick={() => setDrawerProcessId(proc.id)}
                                   className="text-xs font-medium px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50"
                                 >
-                                  Actividades
+                                  Actividades y Docs {proc.documents?.length ? `(${proc.documents.length})` : ""}
                                 </button>
                                 <a
                                   href={`/t/${tenant.slug}/track/${proc.code}`}
@@ -2625,6 +2730,83 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
                 </div>
               </div>
 
+              {(drawerProcess.originPort || drawerProcess.destinationPort || drawerProcess.incoterm) && (
+                <div className="grid grid-cols-2 gap-3 text-xs">
+                  <div className="p-3 rounded-xl bg-sky-50 border border-sky-100">
+                    <p className="text-sky-600">Puerto de Salida</p>
+                    <p className="font-bold text-slate-900 mt-0.5">{drawerProcess.originPort || "—"}</p>
+                  </div>
+                  <div className="p-3 rounded-xl bg-sky-50 border border-sky-100">
+                    <p className="text-sky-600">Puerto de Llegada {drawerProcess.incoterm ? `(${drawerProcess.incoterm})` : ""}</p>
+                    <p className="font-bold text-slate-900 mt-0.5">{drawerProcess.destinationPort || "—"}</p>
+                  </div>
+                </div>
+              )}
+
+              {/* Documentación del Proceso (Disponible en Print Bee y Multiplex) */}
+              <div className="space-y-2.5 pt-1">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-bold text-slate-600">Documentación Adjunta</p>
+                  <label className="cursor-pointer text-xs font-semibold px-2.5 py-1 rounded-lg bg-slate-900 text-white hover:bg-slate-800">
+                    + Subir documento
+                    <input
+                      type="file"
+                      className="hidden"
+                      onChange={(e) => handleUploadDocument(drawerProcess.id, e)}
+                    />
+                  </label>
+                </div>
+                {(drawerProcess.documents || []).length === 0 ? (
+                  <p className="text-xs text-slate-400 italic p-3 rounded-xl border border-dashed border-slate-200 text-center">
+                    Sin documentos cargados todavía.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {(drawerProcess.documents || []).map((doc) => (
+                      <div
+                        key={doc.id}
+                        className="p-2.5 rounded-xl border border-slate-200 bg-slate-50/70 flex items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          {doc.dataUrl ? (
+                            <a
+                              href={doc.dataUrl}
+                              download={doc.name}
+                              className="font-semibold text-sky-700 hover:underline block truncate"
+                            >
+                              📄 {doc.name}
+                            </a>
+                          ) : (
+                            <span className="font-semibold text-slate-800 block truncate">📄 {doc.name}</span>
+                          )}
+                          <span className="text-[11px] text-slate-400">{doc.uploadedAt}</span>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => toggleDocumentVisibility(drawerProcess.id, doc.id)}
+                            className={`text-[10px] font-semibold px-2 py-0.5 rounded-md border ${
+                              doc.visibleToClient
+                                ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                : "bg-slate-100 text-slate-500 border-slate-200"
+                            }`}
+                          >
+                            {doc.visibleToClient ? "Visible cliente" : "Solo interno"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => deleteDocument(drawerProcess.id, doc.id)}
+                            className="text-[10px] text-red-600 hover:underline px-1"
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
               <div className="space-y-2.5">
                 <p className="text-xs font-bold text-slate-600">Actividades y Responsabilidades</p>
                 {drawerProcess.activities.map((a) => (
@@ -3075,63 +3257,142 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
           >
             <h3 className="font-bold text-lg text-slate-900">Modificar {tenant.processSingular}</h3>
             <div className="space-y-3">
-              <div className="grid grid-cols-3 gap-2.5">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Cantidad</label>
-                  <input
-                    required
-                    value={editingOrder.quantity}
-                    onChange={(e) => setEditingOrder({ ...editingOrder, quantity: e.target.value })}
-                    placeholder="10,000"
-                    className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2"
-                  />
-                </div>
-                <div className="col-span-2">
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Producto / Proceso (Etapas)</label>
-                  <select
-                    value={editingOrder.templateId}
-                    onChange={(e) => setEditingOrder({ ...editingOrder, templateId: e.target.value })}
-                    className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2 bg-white"
-                  >
-                    {tenant.templates.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name} ({t.stageIds.length} etapas)
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Responsable</label>
-                  <select
-                    value={editingOrder.assignee}
-                    onChange={(e) => setEditingOrder({ ...editingOrder, assignee: e.target.value })}
-                    className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2 bg-white"
-                  >
-                    {tenant.team.map((m) => (
-                      <option key={m.name} value={m.name}>
-                        {m.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Máquina / Equipo</label>
-                  <select
-                    value={editingOrder.machineName}
-                    onChange={(e) => setEditingOrder({ ...editingOrder, machineName: e.target.value })}
-                    className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2 bg-white"
-                  >
-                    <option value="">Sin máquina asignada</option>
-                    {machines.map((m) => (
-                      <option key={m.id} value={m.name}>
-                        {m.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
+              {isLogistics ? (
+                <>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">Descripción / Mercancía</label>
+                    <input
+                      required
+                      value={editingOrder.title || ""}
+                      onChange={(e) => setEditingOrder({ ...editingOrder, title: e.target.value })}
+                      placeholder="Ej. Maquinaria CNC Industrial"
+                      className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2"
+                    />
+                  </div>
+                  <div className="grid grid-cols-3 gap-2.5">
+                    <div className="col-span-2">
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">Tipo de Proceso (Etapas)</label>
+                      <select
+                        value={editingOrder.templateId}
+                        onChange={(e) => setEditingOrder({ ...editingOrder, templateId: e.target.value })}
+                        className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2 bg-white"
+                      >
+                        {tenant.templates.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.name} ({t.stageIds.length} etapas)
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">Incoterm</label>
+                      <select
+                        value={editingOrder.incoterm || "FOB"}
+                        onChange={(e) => setEditingOrder({ ...editingOrder, incoterm: e.target.value })}
+                        className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2 bg-white"
+                      >
+                        {["EXW", "FCA", "FOB", "CFR", "CIF", "DAP", "DDP"].map((inc) => (
+                          <option key={inc} value={inc}>{inc}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">Puerto de Salida</label>
+                      <input
+                        value={editingOrder.originPort || ""}
+                        onChange={(e) => setEditingOrder({ ...editingOrder, originPort: e.target.value })}
+                        placeholder="Ej. Shanghái, CN"
+                        className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">Puerto de Llegada</label>
+                      <input
+                        value={editingOrder.destinationPort || ""}
+                        onChange={(e) => setEditingOrder({ ...editingOrder, destinationPort: e.target.value })}
+                        placeholder="Ej. Manzanillo, MX"
+                        className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">Responsable</label>
+                    <select
+                      value={editingOrder.assignee}
+                      onChange={(e) => setEditingOrder({ ...editingOrder, assignee: e.target.value })}
+                      className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2 bg-white"
+                    >
+                      {tenant.team.map((m) => (
+                        <option key={m.name} value={m.name}>
+                          {m.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="grid grid-cols-3 gap-2.5">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">Cantidad</label>
+                      <input
+                        required
+                        value={editingOrder.quantity}
+                        onChange={(e) => setEditingOrder({ ...editingOrder, quantity: e.target.value })}
+                        placeholder="10,000"
+                        className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2"
+                      />
+                    </div>
+                    <div className="col-span-2">
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">Producto / Proceso (Etapas)</label>
+                      <select
+                        value={editingOrder.templateId}
+                        onChange={(e) => setEditingOrder({ ...editingOrder, templateId: e.target.value })}
+                        className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2 bg-white"
+                      >
+                        {tenant.templates.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.name} ({t.stageIds.length} etapas)
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">Responsable</label>
+                      <select
+                        value={editingOrder.assignee}
+                        onChange={(e) => setEditingOrder({ ...editingOrder, assignee: e.target.value })}
+                        className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2 bg-white"
+                      >
+                        {tenant.team.map((m) => (
+                          <option key={m.name} value={m.name}>
+                            {m.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">Máquina / Equipo</label>
+                      <select
+                        value={editingOrder.machineName}
+                        onChange={(e) => setEditingOrder({ ...editingOrder, machineName: e.target.value })}
+                        className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2 bg-white"
+                      >
+                        <option value="">Sin máquina asignada</option>
+                        {machines.map((m) => (
+                          <option key={m.id} value={m.name}>
+                            {m.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                </>
+              )}
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1">Cliente</label>
@@ -3214,63 +3475,142 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
           >
             <h3 className="font-bold text-lg text-slate-900">Nueva {tenant.processSingular}</h3>
             <div className="space-y-3">
-              <div className="grid grid-cols-3 gap-2.5">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Cantidad</label>
-                  <input
-                    required
-                    value={newProcQty}
-                    onChange={(e) => setNewProcQty(e.target.value)}
-                    placeholder="Ej. 5,000"
-                    className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2"
-                  />
-                </div>
-                <div className="col-span-2">
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Producto / Proceso (Etapas)</label>
-                  <select
-                    value={newProcTemplateId}
-                    onChange={(e) => setNewProcTemplateId(e.target.value)}
-                    className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2 bg-white"
-                  >
-                    {tenant.templates.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name} ({t.stageIds.length} etapas)
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Responsable</label>
-                  <select
-                    value={newProcAssignee}
-                    onChange={(e) => setNewProcAssignee(e.target.value)}
-                    className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2 bg-white"
-                  >
-                    {tenant.team.map((m) => (
-                      <option key={m.name} value={m.name}>
-                        {m.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Máquina / Equipo</label>
-                  <select
-                    value={newProcMachine}
-                    onChange={(e) => setNewProcMachine(e.target.value)}
-                    className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2 bg-white"
-                  >
-                    <option value="">Sin máquina asignada</option>
-                    {machines.map((m) => (
-                      <option key={m.id} value={m.name}>
-                        {m.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
+              {isLogistics ? (
+                <>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">Descripción / Mercancía</label>
+                    <input
+                      required
+                      value={newProcTitle}
+                      onChange={(e) => setNewProcTitle(e.target.value)}
+                      placeholder="Ej. Maquinaria CNC Industrial"
+                      className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2"
+                    />
+                  </div>
+                  <div className="grid grid-cols-3 gap-2.5">
+                    <div className="col-span-2">
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">Tipo de Proceso (Etapas)</label>
+                      <select
+                        value={newProcTemplateId}
+                        onChange={(e) => setNewProcTemplateId(e.target.value)}
+                        className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2 bg-white"
+                      >
+                        {tenant.templates.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.name} ({t.stageIds.length} etapas)
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">Incoterm</label>
+                      <select
+                        value={newProcIncoterm}
+                        onChange={(e) => setNewProcIncoterm(e.target.value)}
+                        className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2 bg-white"
+                      >
+                        {["EXW", "FCA", "FOB", "CFR", "CIF", "DAP", "DDP"].map((inc) => (
+                          <option key={inc} value={inc}>{inc}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">Puerto de Salida</label>
+                      <input
+                        value={newProcOriginPort}
+                        onChange={(e) => setNewProcOriginPort(e.target.value)}
+                        placeholder="Ej. Shanghái, CN"
+                        className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">Puerto de Llegada</label>
+                      <input
+                        value={newProcDestPort}
+                        onChange={(e) => setNewProcDestPort(e.target.value)}
+                        placeholder="Ej. Manzanillo, MX"
+                        className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">Responsable</label>
+                    <select
+                      value={newProcAssignee}
+                      onChange={(e) => setNewProcAssignee(e.target.value)}
+                      className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2 bg-white"
+                    >
+                      {tenant.team.map((m) => (
+                        <option key={m.name} value={m.name}>
+                          {m.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="grid grid-cols-3 gap-2.5">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">Cantidad</label>
+                      <input
+                        required
+                        value={newProcQty}
+                        onChange={(e) => setNewProcQty(e.target.value)}
+                        placeholder="Ej. 5,000"
+                        className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2"
+                      />
+                    </div>
+                    <div className="col-span-2">
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">Producto / Proceso (Etapas)</label>
+                      <select
+                        value={newProcTemplateId}
+                        onChange={(e) => setNewProcTemplateId(e.target.value)}
+                        className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2 bg-white"
+                      >
+                        {tenant.templates.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.name} ({t.stageIds.length} etapas)
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">Responsable</label>
+                      <select
+                        value={newProcAssignee}
+                        onChange={(e) => setNewProcAssignee(e.target.value)}
+                        className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2 bg-white"
+                      >
+                        {tenant.team.map((m) => (
+                          <option key={m.name} value={m.name}>
+                            {m.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">Máquina / Equipo</label>
+                      <select
+                        value={newProcMachine}
+                        onChange={(e) => setNewProcMachine(e.target.value)}
+                        className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2 bg-white"
+                      >
+                        <option value="">Sin máquina asignada</option>
+                        {machines.map((m) => (
+                          <option key={m.id} value={m.name}>
+                            {m.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                </>
+              )}
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1">Cliente</label>
