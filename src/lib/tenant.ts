@@ -1,6 +1,7 @@
 import { prisma } from "./prisma";
 import { getSession } from "./auth";
 import { Role } from "@prisma/client";
+import { DEMO_TENANTS } from "./demo-tenants";
 
 export interface TenantContext {
   tenantId: string;
@@ -35,10 +36,32 @@ export async function requireTenantContext(
     throw new Error("UNAUTHORIZED");
   }
 
-  const tenant = await prisma.tenant.findUnique({
+  let tenant = await prisma.tenant.findUnique({
     where: { slug },
     select: { id: true, slug: true },
   });
+
+  if (!tenant && DEMO_TENANTS[slug]) {
+    const demo = DEMO_TENANTS[slug];
+    tenant = await prisma.tenant.upsert({
+      where: { slug },
+      update: {},
+      create: {
+        slug: demo.slug,
+        name: demo.name,
+        primaryColor: demo.primaryColor,
+        accentColor: demo.accentColor,
+        timezone: "America/Santo_Domingo",
+        settings: {
+          terminology: {
+            processSingular: demo.processSingular,
+            processPlural: demo.processPlural,
+          },
+        },
+      },
+      select: { id: true, slug: true },
+    });
+  }
 
   if (!tenant) {
     throw new Error("TENANT_NOT_FOUND");
