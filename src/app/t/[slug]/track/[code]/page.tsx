@@ -2,8 +2,8 @@
 
 import React, { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
-import { Building2, CheckCircle2, Clock, PackageCheck, ThumbsUp } from "lucide-react";
-import type { TenantProcess, TenantStage } from "@/lib/demo-tenants";
+import { Building2, CheckCircle2, Clock, Download, FileText, PackageCheck, ThumbsUp } from "lucide-react";
+import type { TenantDocument, TenantProcess, TenantStage } from "@/lib/demo-tenants";
 
 interface TrackData {
   tenant: { name: string; primaryColor: string; accentColor: string };
@@ -50,6 +50,26 @@ export default function ClientTrackingPage() {
   const currentStageIdx = Math.max(0, stages.findIndex((s) => s.id === proc.stageId));
   const currentStage = stages[currentStageIdx];
   const needsApproval = currentStage?.name.toLowerCase().includes("aprob");
+  const clientDocs = (proc.documents || []).filter((d) => d.visibleToClient);
+
+  function downloadDoc(doc: TenantDocument) {
+    const a = document.createElement("a");
+    if (doc.dataUrl) {
+      a.href = doc.dataUrl;
+      a.download = doc.name;
+      a.click();
+      return;
+    }
+    const blob = new Blob(
+      [`Documento: ${doc.name}\nOperación: ${proc.code} — ${proc.title}\nCliente: ${proc.clientName}\nFecha: ${doc.uploadedAt}\n`],
+      { type: "text/plain;charset=utf-8" }
+    );
+    const url = URL.createObjectURL(blob);
+    a.href = url;
+    a.download = doc.name;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
 
   return (
     <main className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4 sm:p-6">
@@ -84,9 +104,21 @@ export default function ClientTrackingPage() {
               {proc.clientName} · {proc.clientLevel}
             </span>
             <h2 className="text-xl font-bold text-slate-900 pt-1">{proc.title}</h2>
-            <p className="text-xs text-slate-500 flex items-center gap-1.5">
-              <Clock className="w-3.5 h-3.5" /> {proc.startDate} → <strong>{proc.dueDate}</strong>
-            </p>
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+              <p className="text-xs text-slate-500 flex items-center gap-1.5">
+                <Clock className="w-3.5 h-3.5" /> {proc.startDate} → <strong>{proc.dueDate}</strong>
+              </p>
+              {(proc.originPort || proc.destinationPort) && (
+                <span className="text-xs font-medium text-sky-700 bg-sky-50 border border-sky-200 px-2 py-0.5 rounded-lg">
+                  🚢 {proc.originPort || "Origen"} → {proc.destinationPort || "Destino"}
+                </span>
+              )}
+              {proc.incoterm && (
+                <span className="text-xs font-bold text-slate-700 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-lg">
+                  Incoterm {proc.incoterm}
+                </span>
+              )}
+            </div>
           </div>
 
           <div className="space-y-3">
@@ -136,6 +168,38 @@ export default function ClientTrackingPage() {
               })}
             </div>
           </div>
+
+          {clientDocs.length > 0 && (
+            <div className="space-y-2.5">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                Documentos Disponibles
+              </h3>
+              <div className="space-y-2">
+                {clientDocs.map((doc) => (
+                  <div
+                    key={doc.id}
+                    className="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50/70"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <FileText className="w-4 h-4 text-sky-600 shrink-0" />
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-slate-900 truncate">{doc.name}</p>
+                        <p className="text-[11px] text-slate-400">{doc.uploadedAt}</p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => downloadDoc(doc)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white shrink-0 hover:opacity-90"
+                      style={{ backgroundColor: tenant.primaryColor }}
+                    >
+                      <Download className="w-3.5 h-3.5" /> Descargar
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {needsApproval && (
             <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 space-y-3">

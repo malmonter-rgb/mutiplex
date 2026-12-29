@@ -2768,20 +2768,34 @@ export default function TenantWorkspace({ initialTenant }: { initialTenant: Tena
                         className="p-2.5 rounded-xl border border-slate-200 bg-slate-50/70 flex items-center justify-between gap-2 text-xs"
                       >
                         <div className="min-w-0">
-                          {doc.dataUrl ? (
-                            <a
-                              href={doc.dataUrl}
-                              download={doc.name}
-                              className="font-semibold text-sky-700 hover:underline block truncate"
-                            >
-                              📄 {doc.name}
-                            </a>
-                          ) : (
-                            <span className="font-semibold text-slate-800 block truncate">📄 {doc.name}</span>
-                          )}
+                          <span className="font-semibold text-slate-800 block truncate">📄 {doc.name}</span>
                           <span className="text-[11px] text-slate-400">{doc.uploadedAt}</span>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const a = document.createElement("a");
+                              if (doc.dataUrl) {
+                                a.href = doc.dataUrl;
+                                a.download = doc.name;
+                                a.click();
+                                return;
+                              }
+                              const blob = new Blob(
+                                [`Documento: ${doc.name}\nOperación: ${drawerProcess.code} — ${drawerProcess.title}\nFecha: ${doc.uploadedAt}\n`],
+                                { type: "text/plain;charset=utf-8" }
+                              );
+                              const url = URL.createObjectURL(blob);
+                              a.href = url;
+                              a.download = doc.name;
+                              a.click();
+                              URL.revokeObjectURL(url);
+                            }}
+                            className="text-[10px] font-semibold px-2 py-0.5 rounded-md border bg-sky-50 text-sky-700 border-sky-200 hover:bg-sky-100"
+                          >
+                            Descargar
+                          </button>
                           <button
                             type="button"
                             onClick={() => toggleDocumentVisibility(drawerProcess.id, doc.id)}
